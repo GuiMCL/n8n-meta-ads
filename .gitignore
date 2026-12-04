@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+node_modules/
+vendor/
+.local/
+coverage/
+test-results/
+*.log
+WAIA + Instagram Ads - IA + Aprovacao + Meta + WhatsApp + Monitoramento.json
+
+!.env.services.example
+workflows/studio-ads.json

@@ -1,6 +1,20 @@
 {
-  "name": "AI Instagram Ads - IA + Aprovacao + Meta + Monitoramento",
+  "name": "WAIA + Instagram Ads - IA + Aprovacao + Meta + WhatsApp + Monitoramento",
   "nodes": [
+    {
+      "parameters": {
+        "jsCode": "const input=$input.first()?.json||{};return [{json:{...input,meta_ad_account_id:'1921732712537548',meta_page_id:'112054171252053',meta_instagram_actor_id:'17841470915917883',meta_graph_version:'v24.0',meta_access_token:'COLE_SEU_TOKEN_META_AQUI',ads_webhook_secret:'COLE_SEU_SEGREDO_ADS_AQUI'}}];",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "config-meta-1921-4327-9b2d-000000000001",
+      "name": "CONFIG - Meta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        -180
+      ]
+    },
     {
       "parameters": {
         "httpMethod": "POST",
@@ -19,7 +33,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const b=$input.first().json.body||{}; const secret=$input.first().json.headers?.['x-ads-secret'];if(!secret||secret!==$env.ADS_WEBHOOK_SECRET)throw Error('Unauthorized');const title=String(b.nome||'').trim();const product=String(b.produto||'').trim();const url=String(b.url||'').trim();const budget=Number(b.orcamento_diario||0);if(!title||!product||!/^https:\\/\\//.test(url)||!Number.isFinite(budget)||budget<10||budget>1000)throw Error('Briefing invalido; orcamento entre R$10 e R$1000');const id='ads-'+$execution.id;const obj={id,nome:title,produto:product,url,orcamento_diario:budget,objetivo:'OUTCOME_TRAFFIC',pais:'BR',idade_min:21,idade_max:60,publico:String(b.publico||'adultos interessados no produto'),cidade:String(b.cidade||'Brasil'),pagina_id:String(b.pagina_id||$env.META_PAGE_ID||''),instagram_actor_id:String(b.instagram_actor_id||$env.META_INSTAGRAM_ACTOR_ID||''),conta:String(b.conta||$env.META_AD_ACCOUNT_ID||'').replace(/^act_/,''),tipo_midia:['image','video'].includes(b.tipo_midia)?b.tipo_midia:'image'};if(!/^\\d+$/.test(obj.pagina_id)||!/^\\d+$/.test(obj.conta))throw Error('IDs de pagina e conta faltando');return [{json:obj}];",
+        "jsCode": "const q=$input.first().json;const b=q.body||{}; const secret=q.headers?.['x-ads-secret'];if(!secret||secret!==q.ads_webhook_secret)throw Error('Unauthorized');const title=String(b.nome||'').trim();const product=String(b.produto||'').trim();const url=String(b.url||'').trim();const budget=Number(b.orcamento_diario||0);if(!title||!product||!/^https:\\/\\//.test(url)||!Number.isFinite(budget)||budget<10||budget>1000)throw Error('Briefing invalido; orcamento entre R$10 e R$1000');const id='ads-'+$execution.id;const obj={id,nome:title,produto:product,url,orcamento_diario:budget,objetivo:'OUTCOME_TRAFFIC',pais:'BR',idade_min:21,idade_max:60,publico:String(b.publico||'adultos interessados no produto'),cidade:String(b.cidade||'Brasil'),pagina_id:String(b.pagina_id||q.meta_page_id||''),instagram_actor_id:String(b.instagram_actor_id||q.meta_instagram_actor_id||''),conta:String(b.conta||q.meta_ad_account_id||'').replace(/^act_/,''),tipo_midia:'image'};if(!/^\\d+$/.test(obj.pagina_id)||!/^\\d+$/.test(obj.conta))throw Error('IDs de pagina e conta faltando');return [{json:obj}];",
         "mode": "runOnceForAllItems"
       },
       "id": "43270e16-6361-4962-83ac-88d2cbf2ca4a",
@@ -194,6 +208,152 @@
     },
     {
       "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c7b5b5b4-d9c5-4b5b-9c70-7bb2ef18a001",
+              "leftValue": "={{ $(\"Validar briefing\").first().json.tipo_midia }}",
+              "rightValue": "video",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "a8fdb2f0-58ef-47c6-86e5-a50d1cc0a001",
+      "name": "Solicitar video?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "waia/promocao",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "waia-0001",
+      "name": "WEBHOOK - Nova promocao",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        2200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const q=$input.first().json;const b=q.body||{};const secret=q.headers?.['x-waia-secret'];if(!secret||secret!==$env.WAIA_WEBHOOK_SECRET)throw Error('Unauthorized');const produto=String(b.produto||'').trim();const oferta=String(b.oferta||'').trim();const url=String(b.url||'').trim();const imagem_url=String(b.imagem_url||'').trim();if(!produto||!oferta)throw Error('Informe produto e oferta');if(url&&!url.startsWith('https://'))throw Error('url deve ser HTTPS');if(imagem_url&&!imagem_url.startsWith('https://'))throw Error('imagem_url deve ser HTTPS');const contatos=Array.isArray(b.contatos)?b.contatos.map(x=>typeof x==='string'?{telefone:x}:x).filter(x=>x&&x.telefone).map(x=>({nome:String(x.nome||'cliente'),telefone:String(x.telefone).replace(/[^0-9]/g,'')})):[];if(!contatos.length)throw Error('contatos deve ser uma lista');for(const c of contatos)if(c.telefone.length<8||c.telefone.length>15)throw Error('Telefone invalido: '+c.telefone);return [{json:{produto,oferta,detalhes:String(b.detalhes||''),url,imagem_url,contatos}}];",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "waia-0002",
+      "name": "Validar promocao",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        2200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.OPENAI_API_KEY}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({model:'gpt-4.1-mini',response_format:{type:'json_object'},messages:[{role:'system',content:'Crie uma mensagem curta de promocao em pt-BR para WhatsApp. Seja claro, verdadeiro e sem spam, sem promessas enganosas. Retorne JSON com assunto e mensagem. Maximo 700 caracteres. Inclua CTA somente se houver URL.'},{role:'user',content:JSON.stringify($(\"Validar promocao\").first().json)}]}) }}"
+      },
+      "id": "waia-0003",
+      "name": "IA - Criar texto da promocao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        2200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const b=$(\"Validar promocao\").first().json;const raw=$input.first().json.choices?.[0]?.message?.content;if(!raw)throw Error('IA sem resposta');const copy=JSON.parse(raw);if(!copy.mensagem)throw Error('IA nao retornou mensagem');return b.contatos.map(c=>({json:{produto:b.produto,oferta:b.oferta,url:b.url,imagem_url:b.imagem_url,nome:c.nome,telefone:c.telefone,assunto:String(copy.assunto||''),mensagem:String(copy.mensagem),idempotency_key:'waia-'+Date.now()+'-'+c.telefone+'-'+Math.random().toString(36).slice(2,10)}}));",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "waia-0004",
+      "name": "Preparar envios",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        2200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.WAIA_API_URL || 'https://api.waiaconnect.com') + '/v1/messages' }}",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.WAIA_API_KEY}}"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $json.idempotency_key }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.imagem_url ? {connectionId:$env.WAIA_CONNECTION_ID,to:$json.telefone,type:'image',image:{link:$json.imagem_url,caption:$json.mensagem}} : {connectionId:$env.WAIA_CONNECTION_ID,to:$json.telefone,type:'text',text:{body:$json.mensagem}}) }}"
+      },
+      "id": "waia-0005",
+      "name": "WAIA - Enviar promocao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        2200
+      ]
+    },
+    {
+      "parameters": {
         "httpMethod": "POST",
         "path": "ai-ads/approve",
         "responseMode": "onReceived",
@@ -210,7 +370,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const q=$input.first().json; if(!q.headers?.['x-ads-secret']||q.headers['x-ads-secret']!==$env.ADS_WEBHOOK_SECRET)throw Error('Unauthorized');const id=String(q.body?.id||'');if(!/^ads-\\d+$/.test(id)||q.body?.aprovar!==true)throw Error('Informe id valido e aprovar=true');return [{json:{id}}];",
+        "jsCode": "const q=$input.first().json; if(!q.headers?.['x-ads-secret']||q.headers['x-ads-secret']!==$env.ADS_WEBHOOK_SECRET)throw Error('Unauthorized');const b=typeof q.body==='string'?JSON.parse(q.body):(q.body||{});const id=String(b.id||'').trim();const aprovar=b.aprovar===true||String(b.aprovar).toLowerCase()==='true'||b.aprovar===1||String(b.aprovar)==='1';if(!/^ads-\\d+$/.test(id)||!aprovar)throw Error('Informe id valido e aprovar=true');return [{json:{id}}];",
         "mode": "runOnceForAllItems"
       },
       "id": "08d2c6d9-a13b-452d-b215-96609b8d83d4",
@@ -300,7 +460,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({name:\"Conjunto - \" + $(\"Exigir rascunho\").first().json.briefing.nome,campaign_id:$(\"META - Criar campanha\").first().json.id,daily_budget:Math.round($(\"Exigir rascunho\").first().json.briefing.orcamento_diario*100),billing_event:\"IMPRESSIONS\",optimization_goal:\"LINK_CLICKS\",destination_type:\"WEBSITE\",bid_strategy:\"LOWEST_COST_WITHOUT_CAP\",status:\"PAUSED\",targeting:{geo_locations:{countries:[\"BR\"]},age_min:$(\"Exigir rascunho\").first().json.briefing.idade_min,age_max:$(\"Exigir rascunho\").first().json.briefing.idade_max,publisher_platforms:[\"instagram\"],instagram_positions:[\"stream\",\"story\",\"reels\"]}}) }}"
+        "jsonBody": "={{ JSON.stringify({name:\"Conjunto - \" + $(\"Exigir rascunho\").first().json.briefing.nome,campaign_id:$(\"META - Criar campanha\").first().json.id,daily_budget:Math.round($(\"Exigir rascunho\").first().json.briefing.orcamento_diario*100),billing_event:\"IMPRESSIONS\",optimization_goal:\"LINK_CLICKS\",destination_type:\"WEBSITE\",bid_strategy:\"LOWEST_COST_WITHOUT_CAP\",status:\"PAUSED\",targeting:{geo_locations:{countries:[\"BR\"]},age_min:$(\"Exigir rascunho\").first().json.briefing.idade_min,age_max:$(\"Exigir rascunho\").first().json.briefing.idade_max,publisher_platforms:[\"instagram\"],instagram_positions:[\"stream\",\"story\",\"reels\"],targeting_automation:{advantage_audience:0}}}) }}"
       },
       "id": "037d9d16-d943-4aa6-8d73-92c821bfb070",
       "name": "META - Criar conjunto",
@@ -962,6 +1122,17 @@
       "main": [
         [
           {
+            "node": "CONFIG - Meta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CONFIG - Meta": {
+      "main": [
+        [
+          {
             "node": "Validar briefing",
             "type": "main",
             "index": 0
@@ -1025,26 +1196,7 @@
       ]
     },
     "Salvar rascunho": {
-      "main": [
-        [
-          {
-            "node": "Video IA - Enfileirar",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Video IA - Enfileirar": {
-      "main": [
-        [
-          {
-            "node": "Salvar fila de video",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
+      "main": [[]]
     },
     "WEBHOOK - Aprovar": {
       "main": [
@@ -1103,24 +1255,6 @@
     },
     "META - Criar conjunto": {
       "main": [
-        [
-          {
-            "node": "Midia video?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Midia video?": {
-      "main": [
-        [
-          {
-            "node": "META - Upload video",
-            "type": "main",
-            "index": 0
-          }
-        ],
         [
           {
             "node": "META - Upload imagem",
@@ -1318,15 +1452,7 @@
       ]
     },
     "CRON - Videos": {
-      "main": [
-        [
-          {
-            "node": "Buscar videos pendentes",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
+      "main": [[]]
     },
     "Buscar videos pendentes": {
       "main": [
@@ -1371,6 +1497,18 @@
           }
         ]
       ]
+    },
+    "WEBHOOK - Nova promocao": {
+      "main": [[{"node":"Validar promocao","type":"main","index":0}]]
+    },
+    "Validar promocao": {
+      "main": [[{"node":"IA - Criar texto da promocao","type":"main","index":0}]]
+    },
+    "IA - Criar texto da promocao": {
+      "main": [[{"node":"Preparar envios","type":"main","index":0}]]
+    },
+    "Preparar envios": {
+      "main": [[{"node":"WAIA - Enviar promocao","type":"main","index":0}]]
     }
   },
   "settings": {

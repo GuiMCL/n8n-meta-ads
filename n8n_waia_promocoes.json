@@ -1,0 +1,36 @@
+{
+  "name": "WAIA - Promocoes com IA e Disparo",
+  "nodes": [
+    {
+      "parameters": {"httpMethod":"POST","path":"waia/promocao","responseMode":"onReceived","options":{}},
+      "id":"waia-0001","name":"WEBHOOK - Nova promocao","type":"n8n-nodes-base.webhook","typeVersion":2,"position":[0,0]
+    },
+    {
+      "parameters": {"jsCode":"const q=$input.first().json;const b=q.body||{};const secret=q.headers?.['x-waia-secret'];if($env.WAIA_WEBHOOK_SECRET&&secret!==$env.WAIA_WEBHOOK_SECRET)throw Error('Unauthorized');const produto=String(b.produto||'').trim();const oferta=String(b.oferta||'').trim();const url=String(b.url||'').trim();const imagem_url=String(b.imagem_url||'').trim();if(!produto||!oferta)throw Error('Informe produto e oferta');if(url&&!url.startsWith('https://'))throw Error('url deve ser HTTPS');if(imagem_url&&!imagem_url.startsWith('https://'))throw Error('imagem_url deve ser HTTPS');const contatos=Array.isArray(b.contatos)?b.contatos.map(x=>typeof x==='string'?{telefone:x}:x).filter(x=>x&&x.telefone).map(x=>({nome:String(x.nome||'cliente'),telefone:String(x.telefone).replace(/[^0-9]/g,'')})):[];if(!contatos.length)throw Error('contatos deve ser uma lista');for(const c of contatos)if(c.telefone.length<8||c.telefone.length>15)throw Error('Telefone invalido: '+c.telefone);return [{json:{produto,oferta,detalhes:String(b.detalhes||''),url,imagem_url,contatos}}];","mode":"runOnceForAllItems"},
+      "id":"waia-0002","name":"Validar promocao","type":"n8n-nodes-base.code","typeVersion":2,"position":[220,0]
+    },
+    {
+      "parameters": {"method":"POST","url":"https://api.openai.com/v1/chat/completions","options":{"timeout":120000},"sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{$env.OPENAI_API_KEY}}"},{"name":"Content-Type","value":"application/json"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({model:'gpt-4.1-mini',response_format:{type:'json_object'},messages:[{role:'system',content:'Crie uma mensagem curta de promocao em pt-BR para WhatsApp. Seja claro, verdadeiro e sem spam, sem promessas enganosas. Retorne JSON com assunto e mensagem. Maximo 700 caracteres. Inclua CTA somente se houver URL.'},{role:'user',content:JSON.stringify($(\"Validar promocao\").first().json)}]}) }}"},
+      "id":"waia-0003","name":"IA - Criar texto da promocao","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[440,0]
+    },
+    {
+      "parameters": {"jsCode":"const b=$(\"Validar promocao\").first().json;const raw=$input.first().json.choices?.[0]?.message?.content;if(!raw)throw Error('IA sem resposta');const copy=JSON.parse(raw);if(!copy.mensagem)throw Error('IA nao retornou mensagem');return b.contatos.map(c=>({json:{produto:b.produto,oferta:b.oferta,url:b.url,imagem_url:b.imagem_url,nome:c.nome,telefone:c.telefone,assunto:String(copy.assunto||''),mensagem:String(copy.mensagem),idempotency_key:'waia-'+Date.now()+'-'+c.telefone+'-'+Math.random().toString(36).slice(2,10)}}));","mode":"runOnceForAllItems"},
+      "id":"waia-0004","name":"Preparar envios","type":"n8n-nodes-base.code","typeVersion":2,"position":[660,0]
+    },
+    {
+      "parameters": {"method":"POST","url":"={{ ($env.WAIA_API_URL || 'https://api.waiaconnect.com') + '/v1/messages' }}","options":{"timeout":120000},"sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{$env.WAIA_API_KEY}}"},{"name":"Idempotency-Key","value":"={{ $json.idempotency_key }}"},{"name":"Content-Type","value":"application/json"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify($json.imagem_url ? {connectionId:$env.WAIA_CONNECTION_ID,to:$json.telefone,type:'image',image:{link:$json.imagem_url,caption:$json.mensagem}} : {connectionId:$env.WAIA_CONNECTION_ID,to:$json.telefone,type:'text',text:{body:$json.mensagem}}) }}"},
+      "id":"waia-0005","name":"WAIA - Enviar promocao","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[880,0]
+    }
+  ],
+  "connections": {
+    "WEBHOOK - Nova promocao":{"main":[[{"node":"Validar promocao","type":"main","index":0}]]},
+    "Validar promocao":{"main":[[{"node":"IA - Criar texto da promocao","type":"main","index":0}]]},
+    "IA - Criar texto da promocao":{"main":[[{"node":"Preparar envios","type":"main","index":0}]]},
+    "Preparar envios":{"main":[[{"node":"WAIA - Enviar promocao","type":"main","index":0}]]}
+  },
+  "active": false,
+  "settings": {"executionOrder":"v1"},
+  "versionId":"waia-0006",
+  "meta": {"templateCredsSetupCompleted":true},
+  "tags": []
+}

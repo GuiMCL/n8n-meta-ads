@@ -1,0 +1,23 @@
+.ad-video-brief { flex: 0 0 auto; min-height: 0; margin-bottom: 8px; color: var(--cc-text); font: inherit; font-size: 12px; }
+.ad-video-brief details { border: 1px solid var(--cc-border-light); border-radius: 6px; background: var(--cc-panel); }
+.ad-video-brief summary { padding: 12px; cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
+.ad-video-brief summary span { display: block; margin: 5px 0 0 15px; font-size: 11px; font-weight: 400; color: var(--cc-text-muted); }
+.ad-video-brief summary:hover { background: var(--cc-hover); }
+.ad-video-brief__form { max-height: min(48dvh, 480px); overflow-y: auto; padding: 0 12px 12px; scrollbar-color: var(--cc-text-muted) var(--cc-panel); }
+.ad-video-brief__form p { margin: 0 0 14px; line-height: 1.5; }
+.ad-video-brief fieldset { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.ad-video-brief label { display: flex; flex-direction: column; gap: 6px; line-height: 1.4; margin-top: 6px; }
+.ad-video-brief label span, .ad-video-brief small { color: var(--cc-text-muted); font-size: 11px; line-height: 1.5; }
+.ad-video-brief input, .ad-video-brief textarea, .ad-video-brief select { width: 100%; min-width: 0; box-sizing: border-box; min-height: 36px; padding: 8px; border: 1px solid var(--cc-border-light); border-radius: 4px; background: var(--cc-inset); color: var(--cc-text); font: inherit; caret-color: var(--cc-text); }
+.ad-video-brief textarea { resize: vertical; }
+.ad-video-brief input::placeholder, .ad-video-brief textarea::placeholder { color: var(--cc-text-muted); opacity: 1; }
+.ad-video-brief__row { display: flex; flex-wrap: wrap; gap: 10px; }
+.ad-video-brief__row label { flex: 1 1 125px; min-width: 0; }
+.ad-video-brief .ad-video-brief__sequence { margin: 8px 0; line-height: 1.6; color: var(--cc-text-muted); }
+.ad-video-brief button { min-height: 38px; border: 1px solid var(--cc-accent); border-radius: 4px; background: var(--cc-accent); color: var(--cc-on-accent); font: inherit; font-weight: 600; cursor: pointer; padding: 8px 10px; }
+.ad-video-brief button:hover { filter: brightness(.94); }
+.ad-video-brief button:disabled { opacity: .5; cursor: wait; }
+.ad-video-brief :is(input, textarea, select, button, summary):focus-visible { outline: 2px solid var(--cc-accent); outline-offset: 2px; }
+.ad-video-brief ::selection { background: var(--cc-accent); color: var(--cc-on-accent); }
+.ad-video-brief__notice { margin: 6px 0; font-size: 11px; line-height: 1.5; }
+.ad-video-brief__sr { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -1,0 +1,21 @@
+name: ai-marketing-studio
+services:
+  studio:
+    build: .
+    image: ai-marketing-studio:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${STUDIO_PORT:-8088}:8080"
+    environment:
+      STUDIO_ORIGIN: ${STUDIO_ORIGIN:-http://localhost:8088}
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - studio_data:/data
+    shm_size: 1gb
+    mem_limit: 10g
+    stop_grace_period: 90s
+volumes:
+  studio_data:
+    name: ${STUDIO_DATA_VOLUME:-ai-marketing-studio_studio_data}

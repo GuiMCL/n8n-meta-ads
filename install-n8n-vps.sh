@@ -21,6 +21,17 @@ POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-}"
 POSTGRES_SSL="${POSTGRES_SSL:-false}"
 USE_CADDY="${USE_CADDY:-auto}"
 CERTBOT_EMAIL="${CERTBOT_EMAIL:-}"
+ADS_WEBHOOK_SECRET="${ADS_WEBHOOK_SECRET:-}"
+WAIA_WEBHOOK_SECRET="${WAIA_WEBHOOK_SECRET:-}"
+OPENAI_API_KEY="${OPENAI_API_KEY:-}"
+META_ACCESS_TOKEN="${META_ACCESS_TOKEN:-}"
+META_AD_ACCOUNT_ID="${META_AD_ACCOUNT_ID:-}"
+META_PAGE_ID="${META_PAGE_ID:-}"
+META_INSTAGRAM_ACTOR_ID="${META_INSTAGRAM_ACTOR_ID:-}"
+META_GRAPH_VERSION="${META_GRAPH_VERSION:-v24.0}"
+WAIA_API_URL="${WAIA_API_URL:-https://api.waiaconnect.com}"
+WAIA_API_KEY="${WAIA_API_KEY:-}"
+WAIA_CONNECTION_ID="${WAIA_CONNECTION_ID:-}"
 
 die() { echo "ERRO: $*" >&2; exit 1; }
 need_root() { [[ "${EUID}" -eq 0 ]] || die "execute com sudo"; }
@@ -78,6 +89,18 @@ POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
 POSTGRES_SSL=${POSTGRES_SSL}
 N8N_ENCRYPTION_KEY=${encryption_key}
 GENERIC_TIMEZONE=America/Sao_Paulo
+N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+ADS_WEBHOOK_SECRET=${ADS_WEBHOOK_SECRET}
+WAIA_WEBHOOK_SECRET=${WAIA_WEBHOOK_SECRET}
+OPENAI_API_KEY=${OPENAI_API_KEY}
+META_ACCESS_TOKEN=${META_ACCESS_TOKEN}
+META_AD_ACCOUNT_ID=${META_AD_ACCOUNT_ID}
+META_PAGE_ID=${META_PAGE_ID}
+META_INSTAGRAM_ACTOR_ID=${META_INSTAGRAM_ACTOR_ID}
+META_GRAPH_VERSION=${META_GRAPH_VERSION}
+WAIA_API_URL=${WAIA_API_URL}
+WAIA_API_KEY=${WAIA_API_KEY}
+WAIA_CONNECTION_ID=${WAIA_CONNECTION_ID}
 EOF
   chmod 600 "${APP_DIR}/.env"
 
@@ -117,8 +140,22 @@ services:
       - N8N_EDITOR_BASE_URL=https://${N8N_DOMAIN}/
       - WEBHOOK_URL=https://${N8N_DOMAIN}/
       - N8N_SECURE_COOKIE=true
+      - N8N_PAYLOAD_SIZE_MAX=128
+      - N8N_FORMDATA_FILE_SIZE_MAX=100
       - GENERIC_TIMEZONE=${GENERIC_TIMEZONE}
       - TZ=${GENERIC_TIMEZONE}
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=${N8N_BLOCK_ENV_ACCESS_IN_NODE}
+      - ADS_WEBHOOK_SECRET=${ADS_WEBHOOK_SECRET}
+      - WAIA_WEBHOOK_SECRET=${WAIA_WEBHOOK_SECRET}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - META_ACCESS_TOKEN=${META_ACCESS_TOKEN}
+      - META_AD_ACCOUNT_ID=${META_AD_ACCOUNT_ID}
+      - META_PAGE_ID=${META_PAGE_ID}
+      - META_INSTAGRAM_ACTOR_ID=${META_INSTAGRAM_ACTOR_ID}
+      - META_GRAPH_VERSION=${META_GRAPH_VERSION}
+      - WAIA_API_URL=${WAIA_API_URL}
+      - WAIA_API_KEY=${WAIA_API_KEY}
+      - WAIA_CONNECTION_ID=${WAIA_CONNECTION_ID}
     volumes:
       - n8n_data:/home/node/.n8n
     depends_on:
@@ -153,8 +190,43 @@ EOF
   reverse_proxy n8n:5678
 }
 EOF
+
+write_ads_schema() {
+  local script_dir
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  if [[ -f "${script_dir}/ai_ads_schema.sql" ]]; then
+    cp "${script_dir}/ai_ads_schema.sql" "${APP_DIR}/ai_ads_schema.sql"
+  else
+    cat > "${APP_DIR}/ai_ads_schema.sql" <<'SQL'
+CREATE TABLE IF NOT EXISTS ai_ads (
+ id TEXT PRIMARY KEY,
+ nome TEXT NOT NULL,
+ briefing JSONB NOT NULL,
+ copy JSONB NOT NULL,
+ image_b64 TEXT,
+ video_request_id TEXT,
+ video_status TEXT DEFAULT 'NOT_STARTED',
+ video_url TEXT,
+ status TEXT NOT NULL DEFAULT 'DRAFT',
+ meta_campaign_id TEXT,
+ meta_adset_id TEXT,
+ meta_ad_id TEXT,
+ latest_insights JSONB,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ai_ads_active_idx ON ai_ads(status);
+CREATE INDEX IF NOT EXISTS ai_ads_video_idx ON ai_ads(video_status);
+SQL
+  fi
 }
 
+apply_ads_schema() {
+  echo "Criando/validando a tabela ai_ads..."
+  docker compose --env-file .env -f compose.yml exec -T postgres \
+    psql -v ON_ERROR_STOP=1 -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" \
+    < "${APP_DIR}/ai_ads_schema.sql"
+}
 check_ports() {
   [[ "${USE_CADDY}" == "1" ]] || return 0
   command_exists ss || return 0
@@ -177,6 +249,7 @@ server {
     listen 80;
     listen [::]:80;
     server_name ${N8N_DOMAIN};
+    client_max_body_size 128m;
 
     location / {
         proxy_pass http://127.0.0.1:${N8N_DIRECT_PORT};
@@ -216,6 +289,7 @@ main() {
   install_docker
   check_ports
   write_files
+  write_ads_schema
   if [[ "${USE_CADDY}" == "0" ]]; then
     configure_nginx
   fi
@@ -232,12 +306,16 @@ main() {
   else
     docker compose --env-file .env -f compose.yml up -d n8n
   fi
+  apply_ads_schema
 
   echo
   echo "Instalação concluída."
   echo "URL: https://${N8N_DOMAIN}"
   echo "Porta interna: ${N8N_DIRECT_BIND}:${N8N_DIRECT_PORT}"
   echo "Logs: cd ${APP_DIR} && docker compose logs -f n8n"
+  echo "Arquivo de configuração: ${APP_DIR}/.env"
+  echo "Credencial PostgreSQL no n8n: host=postgres, porta=5432, banco=${POSTGRES_DB}, usuário=${POSTGRES_USER}, SSL=false"
+  echo "A senha não é exibida; consulte com: sudo grep '^POSTGRES_PASSWORD=' ${APP_DIR}/.env"
   echo
   echo "Antes de acessar, crie o DNS A ${N8N_DOMAIN} apontando para o IP desta VPS."
 }

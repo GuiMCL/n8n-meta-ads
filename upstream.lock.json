@@ -1,0 +1,12 @@
+{
+  "openchatcut": {
+    "url": "https://github.com/0xsline/OpenChatCut.git",
+    "commit": "0ad177bc45c8784b51e9c54c0266009ad4f910dd",
+    "license": "AGPL-3.0-or-later"
+  },
+  "meta-publisher": {
+    "url": "https://github.com/smplas/meta-publisher.git",
+    "commit": "8167e289839c2c8e5163c043d5fdd0eaf95c9130",
+    "license": "MIT"
+  }
+}

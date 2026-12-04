@@ -1,0 +1,6 @@
+# Diagnóstico do modo antigo com serviços separados:
+# docker compose -f docker-compose.services.yml -f docker-compose.admin.yml up -d
+# No container único o n8n fica privado em loopback; não há serviço separado aqui.
+services:
+  n8n:
+    ports: ["127.0.0.1:5678:5678"]

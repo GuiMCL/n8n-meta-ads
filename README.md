@@ -1,0 +1,96 @@
+# AI Marketing Studio
+
+Uma aplicação, uma imagem e um container: painel, editor OpenChatCut, backend, PostgreSQL e n8n integrados.
+
+## Iniciar
+
+Com Docker instalado, execute **um comando na pasta do projeto**. No Windows (PowerShell):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+No Linux/macOS:
+
+```bash
+bash install.sh
+```
+
+O instalador valida Docker/Compose e a configuração, constrói a imagem, inicia banco, n8n, editor e painel e só informa sucesso quando o container estiver saudável. No Windows, tenta iniciar o Docker Desktop se estiver parado. Docker com suporte a containers Linux e Compose é o único pré-requisito; [instalação oficial](https://docs.docker.com/get-started/get-docker/).
+
+O comando pode ser repetido para atualizar o código local, preservando `.env` e o volume de dados. Não baixa atualizações do Git automaticamente. Para apenas verificar o ambiente: `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Check` ou `bash install.sh --check`.
+
+Alternativamente, use o Compose diretamente:
+
+```bash
+docker compose up -d --build
+```
+
+Abra **http://localhost:8088**. No primeiro acesso, crie seu administrador. Depois abra **Integrações** para configurar a OpenAI e a Meta. Não é necessário instalar Node/npm no host, clonar projetos manualmente, criar bancos ou acessar o painel do n8n. O primeiro build baixa dependências, modelos e Chromium e pode demorar.
+
+O .env é opcional. Para personalizar a porta/origem, copie .env.example; STUDIO_ORIGIN deve corresponder ao endereço usado no navegador.
+
+Em VPS, a porta permanece privada em `127.0.0.1`. Use um proxy HTTPS existente ou um túnel `ssh -L 8088:127.0.0.1:8088 usuario@servidor` para abrir o endereço local. O instalador não modifica Nginx, firewall ou outros containers. `install-n8n-vps.sh` é o instalador legado apenas do n8n; para a aplicação completa, use `install.sh`.
+
+## O que inicia automaticamente
+
+- PostgreSQL privado, bancos e usuários separados para aplicação/n8n.
+- Migrations e armazenamento persistente de mídias, projetos e versões.
+- n8n com credenciais internas, workflow importado e automação publicada.
+- Servidor de produção original do OpenChatCut, com o painel integrado.
+- Gateway com primeiro acesso, autenticação, auditoria e configuração central.
+
+Somente a porta 8088 do host é publicada, por padrão em loopback. Editor, banco e n8n ficam internos. A habilitação do workflow não cria anúncios nem dispara chamadas pagas.
+
+## Configurar provedores
+
+Em Integrações, salve sua chave OpenAI e os modelos disponíveis na sua conta para texto/visão, imagem, transcrição e narração. A mesma configuração vale para editor e automações; não precisa editar credenciais no n8n ou reiniciar para atualizar os provedores. Chaves vazias preservam a configuração anterior.
+
+Para Meta, informe token, ID da conta de anúncios sem act_, ID da página e ID do Instagram profissional. A aplicação diferencia chave presente de conexão efetivamente validada. Nenhuma chamada paga ou publicação real é executada durante testes automáticos.
+
+A criação na Meta e ativação vêm desabilitadas. Você pode habilitar essas permissões no painel, mas cada campanha continua exigindo aprovação individual. Criação usa PAUSED; ativação é uma ação separada que pode gerar gastos.
+
+## Uso
+
+Cadastre uma marca, crie um projeto no formato desejado e abra o editor real para importar arquivos, editar pela timeline/chat, revisar versões e renderizar. Campanhas reaproveitam o workflow existente para propostas de texto/imagem editáveis, revisão e publicação controlada.
+
+O empacotamento único não encerra todas as funcionalidades do produto: vídeo renderizado até campanha de vídeo, isolamento multiempresa/RBAC, Brand Kit completo, previews oficiais e relatórios completos continuam pendentes. Veja o [estado de implementação](docs/IMPLEMENTATION_STATUS.md).
+
+## Dados e manutenção
+
+No chat do editor, abra **Criar anúncio para Instagram** para informar produto, público, objetivo, duração, estilo, oferta confirmada e chamada para ação. Os estilos disponíveis são UGC natural, produto em ação e problema → solução. O botão adiciona um briefing editável à mensagem; revise e envie para iniciar a edição. O texto que já estiver na mensagem é preservado.
+
+Escolha **Editar meus arquivos** para usar material importado sem autorizar novas gerações pagas, ou **Gerar cenas com IA** para preparar cenas com um provedor de vídeo configurado no editor. A configuração OpenAI de texto/imagem das campanhas, por si só, não configura um provedor de vídeo. O plano de geração segue o modo de aprovação ativo. A direção orienta montagem vertical, gancho, demonstração, legendas, áreas seguras e CTA; não garante viralização nem publica campanhas.
+
+Para um n8n externo, importe e publique também `workflows/studio-result-status.json` nessa instância. No nó **Ler proposta existente**, use a mesma credencial PostgreSQL do nó **Salvar rascunho** do workflow de anúncios. O workflow de consulta usa o mesmo segredo dos webhooks de anúncios e expõe `POST /webhook/studio/ai-ads/status`. O Studio consulta esse endereço no host do webhook de briefing configurado, importa a proposta existente e libera a revisão sem gerar outro anúncio. Os bancos dos dois containers podem permanecer separados. Se trocar o segredo, atualize também o nó **Configurar autenticação** do workflow de consulta.
+
+O volume studio_data persiste bancos, mídias, projetos, versões, administrador e segredos internos. Faça backup do volume inteiro; perder config/system.json ou trocar a encryption key impede recuperar credenciais existentes. Não use docker compose down -v para atualizar.
+
+```bash
+docker compose logs -f studio
+docker compose ps
+docker compose restart studio
+docker compose down
+# Para atualizar, preservando o volume:
+docker compose up -d --build
+```
+
+A composição anterior, com serviços separados, foi preservada em docker-compose.services.yml e Dockerfile.services. Os volumes antigos não são apagados nem migrados automaticamente. Nunca conecte n8n 2.x a um banco migrado por 3.x.
+
+## Desenvolvimento e testes
+
+```bash
+npm install
+npm run prepare:vendor
+npm test
+npm run check
+npm run build:editor
+```
+
+No Windows, use npm.cmd quando o PowerShell bloquear npm.ps1. O código customizado está em integrations/openchatcut e é aplicado aos commits de upstream.lock.json. Alterações locais divergentes em vendor são recusadas para evitar sobrescrita.
+
+## Arquitetura e licenças
+
+[Container único](docs/SINGLE_CONTAINER.md), [diagnóstico](docs/PROJECT_ANALYSIS.md), [workflows](docs/N8N_WORKFLOW_ANALYSIS.md), [licenças](docs/DEPENDENCY_LICENSES.md), [runtime n8n](docs/N8N_RUNTIME_LICENSES.md) e [avisos de terceiros](THIRD_PARTY_NOTICES.md).
+
+A imagem usa n8n 2.50.6, ramo npm que recebe correções de segurança; n8n 3.x é distribuído apenas como Docker. O editor é AGPL-3.0-or-later; a fonte correspondente deve permanecer disponível. Meta Publisher é MIT; n8n/Remotion/FFmpeg possuem condições próprias para o uso pretendido.
