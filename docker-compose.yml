@@ -5,7 +5,7 @@ services:
     image: ai-marketing-studio:local
     restart: unless-stopped
     ports:
-      - "127.0.0.1:${STUDIO_PORT:-8088}:8080"
+      - "${STUDIO_BIND_ADDRESS:-127.0.0.1}:${STUDIO_PORT:-8088}:8080"
     environment:
       STUDIO_ORIGIN: ${STUDIO_ORIGIN:-http://localhost:8088}
     env_file:
