@@ -80,9 +80,10 @@ try{
  for(const key of ['N8N_RUNNERS_ENABLED','N8N_BINARY_DATA_STORAGE_PATH','WEBHOOK_URL'])delete n8nEnv[key];
  const n8nScript='/opt/n8n/node_modules/n8n/bin/n8n';
  console.log('[appliance] initializing private n8n');
- service('n8n',process.execPath,[n8nScript,'start'],{uid:1000,gid:1000,env:n8nEnv,cwd:join(state,'home')});
- await waitFor(async()=>{const r=await fetch('http://127.0.0.1:5678/healthz/readiness',{signal:AbortSignal.timeout(3000)});return r.ok;},180,'n8n migrations');
- await stopChild('n8n');
+ // BaseCommand initializes and migrates the database before listing workflows.
+ // Do not start a server just for migrations: readiness can precede background
+ // startup queries, which would be interrupted by the provisioning shutdown.
+ await run(process.execPath,[n8nScript,'list:workflow','--onlyId'],{uid:1000,gid:1000,env:n8nEnv,cwd:join(state,'home')});
  const n8nPool=new pg.Pool({host:'127.0.0.1',port:5432,database:'n8n',user:'studio_n8n',password:system.n8nPassword});
  try{await provisionN8n({state,secrets:system,ids:system.ids,pool:n8nPool,source:workflowSource,env:n8nEnv,run:(args,childEnv)=>run(process.execPath,[n8nScript,...args],{uid:1000,gid:1000,env:childEnv})});}finally{await n8nPool.end();}
  console.log('[appliance] managed workflow configured; starting application');
