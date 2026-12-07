@@ -46,6 +46,10 @@ RUN apt-mark manual libstdc++6 libgcc-s1 libatomic1 \
 COPY studio ./studio
 COPY docker ./docker
 COPY workflows ./workflows
+# Validate the versioned runtime workflow before the image can be deployed.
+RUN node -e "const w=require('./workflows/studio-ads.json'); if(!w.nodes?.length) process.exit(1)" \
+    && groupadd --gid 1001 taskrunner \
+    && useradd --uid 1001 --gid 1001 --no-create-home --shell /usr/sbin/nologin taskrunner
 COPY ai_ads_schema.sql LICENSE THIRD_PARTY_NOTICES.md upstream.lock.json ./
 RUN mkdir -p /data /app/vendor/openchatcut/node_modules/.cache \
     && chown 1000:1000 /app/vendor/openchatcut/node_modules/.cache

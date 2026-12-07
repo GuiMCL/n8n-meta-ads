@@ -13,9 +13,12 @@ export function managedWorkflow(source,ids){
   if(node.name.startsWith('META -'))node.parameters.url=node.parameters.url.replace('https://graph.facebook.com/','http://127.0.0.1:8081/meta/');
   if(node.name==='IA - Gerar copy')node.parameters.url='http://127.0.0.1:8081/openai/chat/completions';
   if(node.name==='IA - Gerar imagem')node.parameters.url='http://127.0.0.1:8081/openai/images/generations';
+  if(node.name==='IA - Transcrever vídeo')node.parameters.url='http://127.0.0.1:8081/openai/audio/transcriptions';
  }
  workflow.nodes.push({id:'studio-health-webhook',name:'Studio health',type:'n8n-nodes-base.webhook',typeVersion:2,position:[0,-600],webhookId:ids.health,parameters:{httpMethod:'POST',path:'studio/health',authentication:'headerAuth',responseMode:'lastNode',responseData:'firstEntryJson',options:{}},credentials:{httpHeaderAuth:{id:ids.webhook,name:'Studio managed webhook'}}},{id:'studio-health-end',name:'Studio health end',type:'n8n-nodes-base.postgres',typeVersion:2.6,position:[220,-600],parameters:{operation:'executeQuery',query:'SELECT 1 AS ready',options:{}},credentials:{postgres:{id:ids.postgres,name:'Studio managed database'}}});
- workflow.connections['Studio health']={main:[[{node:'Studio health end',type:'main',index:0}]]};
+ workflow.nodes.push({id:'studio-health-runner',name:'Studio health runner',type:'n8n-nodes-base.code',typeVersion:2,position:[110,-600],parameters:{mode:'runOnceForAllItems',jsCode:'return $input.all();'}});
+ workflow.connections['Studio health']={main:[[{node:'Studio health runner',type:'main',index:0}]]};
+ workflow.connections['Studio health runner']={main:[[{node:'Studio health end',type:'main',index:0}]]};
  return workflow;
 }
 export function managedWorkflowFingerprint(workflow){return createHash('sha256').update(JSON.stringify(workflow)).digest('hex');}

@@ -1,6 +1,6 @@
 import http from 'node:http';
 import {timingSafeEqual} from 'node:crypto';
-const allowedOpenAI=new Set(['chat/completions','images/generations']);
+const allowedOpenAI=new Set(['chat/completions','images/generations','audio/transcriptions']);
 export function internalTarget(path,config){
  if(path.startsWith('/openai/')){const operation=path.slice(8);if(!allowedOpenAI.has(operation))return null;return {url:new URL((config.OPENAI_BASE_URL||'https://api.openai.com/v1').replace(/\/+$/,'')+'/'+operation),key:config.OPENAI_API_KEY};}
  const match=path.match(/^\/meta\/v\d+\.0\/(act_\d+|\d+)(?:\/(campaigns|adsets|adimages|advideos|adcreatives|ads|insights|thumbnails))?(\?[^#]*)?$/);

@@ -77,6 +77,10 @@ docker compose up -d --build
 
 A composição anterior, com serviços separados, foi preservada em docker-compose.services.yml e Dockerfile.services. Os volumes antigos não são apagados nem migrados automaticamente. Nunca conecte n8n 2.x a um banco migrado por 3.x.
 
+O workflow de execução `workflows/studio-ads.json` é versionado e validado durante o build. Se uma imagem antiga registrar `ENOENT` nesse caminho, atualize os arquivos do projeto e reconstrua com `docker compose up -d --build`; preserve o volume existente. O script histórico `scripts/build-workflow.mjs --legacy-output` gera apenas um arquivo de comparação e não substitui o workflow atual.
+
+Os nós Code JavaScript usam um processo externo supervisionado, com usuário próprio e ambiente sem as credenciais da aplicação. O broker fica em loopback e o token é gerado em cada inicialização. O teste de prontidão executa um nó Code e consulta o banco. Esta imagem não fornece runner Python; workflows com Python exigem um runner separado. Os timeouts de tarefas (300 segundos) e limites de descompressão (2 GiB e 5000 entradas) estão explícitos. Pacotes comunitários não verificados ficam desabilitados por padrão; para habilitá-los, defina `N8N_UNVERIFIED_PACKAGES_ENABLED=true`.
+
 ## Desenvolvimento e testes
 
 ```bash

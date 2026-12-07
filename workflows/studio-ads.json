@@ -1,0 +1,2141 @@
+{
+  "name": "AI Marketing Studio — anúncios (derivado, revisar antes de ativar)",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "return $input.all();",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "config-meta-1921-4327-9b2d-000000000001",
+      "name": "CONFIG - Meta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "studio/ai-ads/briefing",
+        "responseMode": "onReceived",
+        "options": {},
+        "authentication": "headerAuth"
+      },
+      "id": "c579791f-b4f7-4263-b0aa-894a420bd673",
+      "name": "WEBHOOK - Novo briefing",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Studio webhook ? x-ads-secret"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const q=$input.first();const incoming=q.binary||{};const mediaFile=incoming.media||incoming.media0||incoming.data||Object.values(incoming).find(x=>/^(image|video)\\//i.test(String(x?.mimeType||'')));const b=q.json.body||{};\nconst title=String(b.nome||'').trim();const product=String(b.produto||'').trim();const budget=Number(b.orcamento_diario);const url=String(b.url||'');\nif(!title||!product||!url.startsWith('https://')||url.includes('@')||!Number.isFinite(budget)||budget<10||budget>1000)throw Error('Briefing invalido');\nif(!/^ads-\\d+$/.test(b.id)||!b.projectId||!b.brandId||!b.userId||!b.correlationId||!b.executionId)throw Error('Contrato Studio incompleto');\nb.transcription_enabled=b.transcription_enabled===true||b.transcription_enabled==='true';\nfor(const key of ['text_model','vision_model','image_model','transcription_model'])b[key]=String(b[key]||'').trim();\nb.vision_model=b.vision_model||b.text_model;\nconst validModel=value=>/^[a-zA-Z0-9._:-]+$/.test(value);\nif(!validModel(b.text_model))throw Error('Modelo de texto obrigatório: configure text_model no Studio.');\nif(b.creative_source==='upload'&&b.tipo_midia==='image'&&!validModel(b.vision_model))throw Error('Modelo de visão obrigatório: configure vision_model no Studio.');\nif(b.transcription_enabled&&(b.tipo_midia!=='video'||b.creative_source!=='upload'||!validModel(b.transcription_model)))throw Error('Transcrição ativada sem modelo válido: configure transcription_model ou desative a transcrição.');\nif(b.creative_source!=='upload'&&b.tipo_midia!=='video'&&!validModel(b.image_model))throw Error('Modelo de imagem obrigatório: configure image_model no Studio.');\nconst base=String(b.openai_base_url||'').replace(/\\/$/,'');if(!base.startsWith('https://')||base.includes('@'))throw Error('Base OpenAI invalida');\nfor(const k of ['conta','pagina_id'])if(!/^\\d+$/.test(String(b[k]||'')))throw Error('IDs Meta obrigatorios');\nconst tipo=b.tipo_midia==='video'?'video':'image';const source=b.creative_source==='upload'?'upload':'ai';const path=String(b.creative_path||'');const asset=path.startsWith('/media/uploads/')?path.slice('/media/uploads/'.length):'';const dot=asset.lastIndexOf('.');const assetId=asset.slice(0,dot);const assetExt=asset.slice(dot+1);if(source==='upload'&&!mediaFile)throw Error('Arquivo enviado ausente no campo media');if(source==='upload'&&(!/^[a-f0-9-]{36}$/i.test(assetId)||asset.includes('/')||!['jpg','png','webp','mp4'].includes(assetExt)))throw Error('Arquivo de criativo inválido');if(tipo==='video'&&(assetExt!=='mp4'||source!=='upload'||!String(mediaFile?.mimeType||'').startsWith('video/')))throw Error('Vídeo MP4 enviado é obrigatório');if(tipo==='image'&&source==='upload'&&(!['jpg','png','webp'].includes(assetExt)||!String(mediaFile?.mimeType||'').startsWith('image/')))throw Error('Envie uma foto suportada');const out={json:{...b,id:b.id,nome:title,produto:product,url,orcamento_diario:budget,objetivo:'OUTCOME_TRAFFIC',pais:'BR',idade_min:21,idade_max:60,tipo_midia:tipo,creative_source:source,creative_path:path,openai_base_url:base,transcription_model:String(b.transcription_model||''),transcription_enabled:b.transcription_enabled===true||b.transcription_enabled==='true',n8n_execution_id:$execution.id}};if(mediaFile)out.binary={media:mediaFile};return [out];",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "43270e16-6361-4962-83ac-88d2cbf2ca4a",
+      "name": "Validar briefing",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $(\"Validar briefing\").first().json.openai_base_url + \"/chat/completions\" }}",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({model:($(\"Validar briefing\").first().json.creative_source===\"upload\"&&$(\"Validar briefing\").first().json.tipo_midia===\"image\"?$(\"Validar briefing\").first().json.vision_model:$(\"Validar briefing\").first().json.text_model),response_format:{type:\"json_schema\",json_schema:{name:\"ad_copy\",strict:true,schema:{type:\"object\",additionalProperties:false,required:[\"headline\",\"primary_text\",\"image_prompt\",\"video_prompt\"],properties:{headline:{type:\"string\"},primary_text:{type:\"string\"},image_prompt:{type:\"string\"},video_prompt:{type:\"string\"}}}}},messages:[{role:\"system\",content:\"Crie anuncio verdadeiro em pt-BR usando SOMENTE informacoes comerciais fornecidas. Nao invente precos, descontos, caracteristicas ou garantias. Considere tom e restricoes da marca. image_prompt em ingles, sem texto ou marcas inventadas. Retorne os campos do schema.\"},{role:\"user\",content:[{type:\"text\",text:JSON.stringify({briefing:$(\"Validar briefing\").first().json,transcricao:String($json.transcript||\"\")})},...($(\"Validar briefing\").first().json.creative_source===\"upload\"&&$(\"Validar briefing\").first().json.tipo_midia===\"image\"?[{type:\"image_url\",image_url:{url:\"data:\"+$(\"Validar briefing\").first().binary.media.mimeType+\";base64,\"+$(\"Validar briefing\").first().binary.media.data}}]:[])]}]}) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "6fc68280-6fdd-40da-a1ba-cbe902b8230d",
+      "name": "IA - Gerar copy",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Studio OpenAI ? Authorization Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const b=$('Validar briefing').first().json;const raw=$input.first().json.choices?.[0]?.message?.content;if(!raw)throw Error('IA sem resposta');const c=JSON.parse(raw);for(const k of ['headline','primary_text','image_prompt','video_prompt'])if(typeof c[k]!=='string'||!c[k].trim()||c[k].length>8000)throw Error('Campo IA invalido: '+k);const out={json:{...b,copy:c}};const binary=$('Validar briefing').first().binary;if(binary)out.binary=binary;return [out];",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "215d5c23-58ca-4e75-956b-d60d9680e36e",
+      "name": "Interpretar criativos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $(\"Validar briefing\").first().json.openai_base_url + \"/images/generations\" }}",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({model:$(\"Validar briefing\").first().json.image_model,prompt:$(\"Interpretar criativos\").first().json.copy.image_prompt,size:\"1024x1024\",quality:\"medium\",n:1}) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "848ffeab-d149-41f7-8eaa-7de6702cc5d5",
+      "name": "IA - Gerar imagem",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Studio OpenAI ? Authorization Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const b=$('Interpretar criativos').first().json;const img=$input.first().json.data?.[0]?.b64_json;if(b.tipo_midia==='image'&&b.creative_source==='ai'&&!img)throw Error('Imagem IA nao retornada');const out={json:{...b,image_b64:img||null}};const binary=$('Validar briefing').first().binary;if(binary)out.binary=binary;return [out];",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "b4755b42-3dee-4354-b96d-5b7b155dc578",
+      "name": "Consolidar imagem",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO ai_ads (id,nome,briefing,copy,image_b64,status) VALUES ($1,$2,$3::jsonb,$4::jsonb,$5,'DRAFT') ON CONFLICT (id) DO NOTHING RETURNING id,status",
+        "options": {
+          "queryReplacement": "={{ [$(\"Consolidar imagem\").first().json.id,$(\"Consolidar imagem\").first().json.nome,JSON.stringify((( {image_b64,copy,...other})=>other)($(\"Consolidar imagem\").first().json)) ,JSON.stringify($(\"Consolidar imagem\").first().json.copy),$(\"Consolidar imagem\").first().json.image_b64] }}"
+        }
+      },
+      "id": "f5916b72-2b67-442e-aa04-25b0ba42ea06",
+      "name": "Salvar rascunho",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1320,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "oKOnp0hu6iQ0l1cM",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://queue.fal.run/fal-ai/ovi",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Key {{$env.FAL_KEY}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({prompt:$(\"Interpretar criativos\").first().json.copy.video_prompt,resolution:\"512x960\",enable_safety_checker:true}) }}"
+      },
+      "id": "4d2c9055-884e-44ab-a117-2effeba559ca",
+      "name": "Video IA - Enfileirar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE ai_ads SET video_request_id=$2,video_status='IN_QUEUE',updated_at=now() WHERE id=$1 RETURNING id,status,video_status",
+        "options": {
+          "queryReplacement": "={{ [$(\"Validar briefing\").first().json.id,$(\"Video IA - Enfileirar\").first().json.request_id] }}"
+        }
+      },
+      "id": "68194ea9-8481-49a7-8bf9-22070249288d",
+      "name": "Salvar fila de video",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1760,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "oKOnp0hu6iQ0l1cM",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c7b5b5b4-d9c5-4b5b-9c70-7bb2ef18a001",
+              "leftValue": "={{ $(\"Validar briefing\").first().json.tipo_midia }}",
+              "rightValue": "video",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "a8fdb2f0-58ef-47c6-86e5-a50d1cc0a001",
+      "name": "Solicitar video?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "studio/waia/promocao",
+        "responseMode": "onReceived",
+        "options": {},
+        "authentication": "headerAuth"
+      },
+      "id": "waia-0001",
+      "name": "WEBHOOK - Nova promocao",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        2200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Studio webhook ? x-ads-secret"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const q=$input.first().json;const b=q.body||{};const secret=q.headers?.['x-waia-secret'];if(!secret||secret!==$env.WAIA_WEBHOOK_SECRET)throw Error('Unauthorized');const produto=String(b.produto||'').trim();const oferta=String(b.oferta||'').trim();const url=String(b.url||'').trim();const imagem_url=String(b.imagem_url||'').trim();if(!produto||!oferta)throw Error('Informe produto e oferta');if(url&&!url.startsWith('https://'))throw Error('url deve ser HTTPS');if(imagem_url&&!imagem_url.startsWith('https://'))throw Error('imagem_url deve ser HTTPS');const contatos=Array.isArray(b.contatos)?b.contatos.map(x=>typeof x==='string'?{telefone:x}:x).filter(x=>x&&x.telefone).map(x=>({nome:String(x.nome||'cliente'),telefone:String(x.telefone).replace(/[^0-9]/g,'')})):[];if(!contatos.length)throw Error('contatos deve ser uma lista');for(const c of contatos)if(c.telefone.length<8||c.telefone.length>15)throw Error('Telefone invalido: '+c.telefone);return [{json:{produto,oferta,detalhes:String(b.detalhes||''),url,imagem_url,contatos}}];",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "waia-0002",
+      "name": "Validar promocao",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        2200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({model:'gpt-4.1-mini',response_format:{type:'json_object'},messages:[{role:'system',content:'Crie uma mensagem curta de promocao em pt-BR para WhatsApp. Seja claro, verdadeiro e sem spam, sem promessas enganosas. Retorne JSON com assunto e mensagem. Maximo 700 caracteres. Inclua CTA somente se houver URL.'},{role:'user',content:JSON.stringify($(\"Validar promocao\").first().json)}]}) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "waia-0003",
+      "name": "IA - Criar texto da promocao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        2200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Studio OpenAI ? Authorization Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const b=$(\"Validar promocao\").first().json;const raw=$input.first().json.choices?.[0]?.message?.content;if(!raw)throw Error('IA sem resposta');const copy=JSON.parse(raw);if(!copy.mensagem)throw Error('IA nao retornou mensagem');return b.contatos.map(c=>({json:{produto:b.produto,oferta:b.oferta,url:b.url,imagem_url:b.imagem_url,nome:c.nome,telefone:c.telefone,assunto:String(copy.assunto||''),mensagem:String(copy.mensagem),idempotency_key:'waia-'+Date.now()+'-'+c.telefone+'-'+Math.random().toString(36).slice(2,10)}}));",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "waia-0004",
+      "name": "Preparar envios",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        2200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.WAIA_API_URL || 'https://api.waiaconnect.com') + '/v1/messages' }}",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.WAIA_API_KEY}}"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $json.idempotency_key }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.imagem_url ? {connectionId:$env.WAIA_CONNECTION_ID,to:$json.telefone,type:'image',image:{link:$json.imagem_url,caption:$json.mensagem}} : {connectionId:$env.WAIA_CONNECTION_ID,to:$json.telefone,type:'text',text:{body:$json.mensagem}}) }}"
+      },
+      "id": "waia-0005",
+      "name": "WAIA - Enviar promocao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        2200
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "studio/ai-ads/approve",
+        "responseMode": "onReceived",
+        "options": {},
+        "authentication": "headerAuth"
+      },
+      "id": "4f60ba4d-e5ca-468c-8dbd-3a3493133df5",
+      "name": "WEBHOOK - Aprovar",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        420
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Studio webhook ? x-ads-secret"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const q=$input.first();const incoming=q.binary||{};const mediaFile=incoming.media||incoming.media0||incoming.data||Object.values(incoming).find(x=>/^(image|video)\\//i.test(String(x?.mimeType||'')));const b=q.json.body||{};if(!/^ads-\\d+$/.test(b.id)||b.aprovar!==true&&b.aprovar!=='true')throw Error('Aprovacao explicita obrigatoria');const out={json:{id:b.id}};if(mediaFile)out.binary={media:mediaFile};return [out];",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "08d2c6d9-a13b-452d-b215-96609b8d83d4",
+      "name": "Validar aprovacao",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE ai_ads SET status='PUBLISHING',updated_at=now() WHERE id=$1 AND status='DRAFT' RETURNING id,briefing,copy,image_b64,video_url,status",
+        "options": {
+          "queryReplacement": "={{ [$(\"Validar aprovacao\").first().json.id] }}"
+        }
+      },
+      "id": "2df6a07d-cdc0-45db-88f3-6f954c71c8f0",
+      "name": "Reservar publicacao",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        440,
+        420
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "oKOnp0hu6iQ0l1cM",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const r=$input.first()?.json;if(!r?.id)throw Error('Nao encontrado ou ja aprovado/publicado');if(r.briefing.tipo_midia==='video'&&(!r.briefing.creative_path||!r.briefing.creative_path.endsWith('.mp4')))throw Error('Vídeo MP4 ausente');if(r.briefing.tipo_midia!=='video'&&!r.image_b64&&!r.briefing.creative_path)throw Error('Criativo ausente');const out={json:r};const binary=$('Validar aprovacao').first().binary;if(binary)out.binary=binary;return [out];",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "6bd1ac66-4f6e-4bbc-bc61-a5028ae91647",
+      "name": "Exigir rascunho",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ \"https://graph.facebook.com/\" + \"v24.0\" + \"/act_\" + $(\"Exigir rascunho\").first().json.briefing.conta + \"/campaigns\" }}",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({name:$(\"Exigir rascunho\").first().json.briefing.nome,objective:\"OUTCOME_TRAFFIC\",status:\"PAUSED\",special_ad_categories:[],is_adset_budget_sharing_enabled:false}) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "ab14ecb9-982d-40dd-a1fb-a609ebb067ee",
+      "name": "META - Criar campanha",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        420
+      ],
+      "retryOnFail": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Studio Meta ? Authorization Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ \"https://graph.facebook.com/\" + \"v24.0\" + \"/act_\" + $(\"Exigir rascunho\").first().json.briefing.conta + \"/adsets\" }}",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({name:\"Conjunto - \" + $(\"Exigir rascunho\").first().json.briefing.nome,campaign_id:$(\"META - Criar campanha\").first().json.id,daily_budget:Math.round($(\"Exigir rascunho\").first().json.briefing.orcamento_diario*100),billing_event:\"IMPRESSIONS\",optimization_goal:\"LINK_CLICKS\",destination_type:\"WEBSITE\",bid_strategy:\"LOWEST_COST_WITHOUT_CAP\",status:\"PAUSED\",targeting:{geo_locations:{countries:[\"BR\"]},age_min:$(\"Exigir rascunho\").first().json.briefing.idade_min,age_max:$(\"Exigir rascunho\").first().json.briefing.idade_max,publisher_platforms:[\"instagram\"],instagram_positions:[\"stream\",\"story\",\"reels\"],targeting_automation:{advantage_audience:0}}}) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "037d9d16-d943-4aa6-8d73-92c821bfb070",
+      "name": "META - Criar conjunto",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        420
+      ],
+      "retryOnFail": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Studio Meta ? Authorization Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "d98b98b1-b159-44f8-8167-c4c42d172111",
+              "leftValue": "={{ $(\"Exigir rascunho\").first().json.briefing.tipo_midia }}",
+              "rightValue": "video",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "acb59f32-da62-43d5-af0a-474ff66f8b4c",
+      "name": "Midia video?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ \"https://graph.facebook.com/\" + \"v24.0\" + \"/act_\" + $(\"Exigir rascunho\").first().json.briefing.conta + \"/advideos\" }}",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": true,
+        "specifyBody": "keypair",
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "source",
+              "inputDataFieldName": "media"
+            },
+            {
+              "parameterType": "formData",
+              "name": "name",
+              "value": "={{ $(\"Exigir rascunho\").first().json.briefing.nome }}"
+            }
+          ]
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "705eacf5-0c66-4416-af33-c9bef36f8464",
+      "name": "META - Upload video",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        310
+      ],
+      "retryOnFail": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Studio Meta ? Authorization Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ \"https://graph.facebook.com/\" + \"v24.0\" + \"/act_\" + $(\"Exigir rascunho\").first().json.briefing.conta + \"/adcreatives\" }}",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({name:\"Criativo video\",object_story_spec:{page_id:$(\"Exigir rascunho\").first().json.briefing.pagina_id,instagram_user_id:$(\"Exigir rascunho\").first().json.briefing.instagram_actor_id||undefined,video_data:{image_url:$(\"Selecionar miniatura video\").first().json.video_thumbnail_url,video_id:$(\"META - Upload video\").first().json.id,message:$(\"Exigir rascunho\").first().json.copy.primary_text,title:$(\"Exigir rascunho\").first().json.copy.headline,call_to_action:{type:\"LEARN_MORE\",value:{link:$(\"Exigir rascunho\").first().json.briefing.url}}}}}) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "df15d07d-ba91-4a29-8f6b-6e9a99a7a596",
+      "name": "META - Criativo video",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        310
+      ],
+      "retryOnFail": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Studio Meta ? Authorization Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ \"https://graph.facebook.com/\" + \"v24.0\" + \"/act_\" + $(\"Exigir rascunho\").first().json.briefing.conta + \"/adimages\" }}",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({bytes:$(\"Exigir rascunho\").first().json.image_b64,name:$(\"Exigir rascunho\").first().json.briefing.nome}) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "29bff596-60c7-4bf5-ae51-a0f340c65279",
+      "name": "META - Upload imagem",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        560
+      ],
+      "retryOnFail": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Studio Meta ? Authorization Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const images=$input.first().json.images||{};const i=Object.values(images)[0];if(!i?.hash)throw Error('Hash Meta nao retornado');return [{json:{hash:i.hash}}];",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "f039740b-ebda-49fc-96cc-89b56ffd6260",
+      "name": "Extrair hash imagem",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ \"https://graph.facebook.com/\" + \"v24.0\" + \"/act_\" + $(\"Exigir rascunho\").first().json.briefing.conta + \"/adcreatives\" }}",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({name:\"Criativo imagem\",object_story_spec:{page_id:$(\"Exigir rascunho\").first().json.briefing.pagina_id,instagram_user_id:$(\"Exigir rascunho\").first().json.briefing.instagram_actor_id||undefined,link_data:{link:$(\"Exigir rascunho\").first().json.briefing.url,image_hash:$(\"Extrair hash imagem\").first().json.hash,message:$(\"Exigir rascunho\").first().json.copy.primary_text,name:$(\"Exigir rascunho\").first().json.copy.headline,call_to_action:{type:\"LEARN_MORE\",value:{link:$(\"Exigir rascunho\").first().json.briefing.url}}}}}) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "cb370f23-a6a2-4b7f-8265-d443a5be1445",
+      "name": "META - Criativo imagem",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        560
+      ],
+      "retryOnFail": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Studio Meta ? Authorization Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ \"https://graph.facebook.com/\" + \"v24.0\" + \"/act_\" + $(\"Exigir rascunho\").first().json.briefing.conta + \"/ads\" }}",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({name:$(\"Exigir rascunho\").first().json.briefing.nome+\" - Video\",adset_id:$(\"META - Criar conjunto\").first().json.id,creative:{creative_id:$(\"META - Criativo video\").first().json.id},status:\"PAUSED\"}) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "cadde4dd-5d3d-4de2-b981-a41f3bbc5838",
+      "name": "META - Anuncio video PAUSED",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        310
+      ],
+      "retryOnFail": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Studio Meta ? Authorization Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ \"https://graph.facebook.com/\" + \"v24.0\" + \"/act_\" + $(\"Exigir rascunho\").first().json.briefing.conta + \"/ads\" }}",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({name:$(\"Exigir rascunho\").first().json.briefing.nome+\" - Imagem\",adset_id:$(\"META - Criar conjunto\").first().json.id,creative:{creative_id:$(\"META - Criativo imagem\").first().json.id},status:\"PAUSED\"}) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "332b7db2-9b40-4eaa-b89d-63f2de16202a",
+      "name": "META - Anuncio imagem PAUSED",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        560
+      ],
+      "retryOnFail": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Studio Meta ? Authorization Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE ai_ads SET status='READY_PAUSED',meta_campaign_id=$2,meta_adset_id=$3,meta_ad_id=$4,updated_at=now() WHERE id=$1 RETURNING id,status,meta_campaign_id,meta_ad_id",
+        "options": {
+          "queryReplacement": "={{ [$(\"Exigir rascunho\").first().json.id,$(\"META - Criar campanha\").first().json.id,$(\"META - Criar conjunto\").first().json.id,$(\"META - Anuncio video PAUSED\").first().json.id] }}"
+        }
+      },
+      "id": "4d57a7d8-15f1-4a53-b8e1-759e67e708d1",
+      "name": "Salvar IDs campanha video",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2200,
+        310
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "oKOnp0hu6iQ0l1cM",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE ai_ads SET status='READY_PAUSED',meta_campaign_id=$2,meta_adset_id=$3,meta_ad_id=$4,updated_at=now() WHERE id=$1 RETURNING id,status,meta_campaign_id,meta_ad_id",
+        "options": {
+          "queryReplacement": "={{ [$(\"Exigir rascunho\").first().json.id,$(\"META - Criar campanha\").first().json.id,$(\"META - Criar conjunto\").first().json.id,$(\"META - Anuncio imagem PAUSED\").first().json.id] }}"
+        }
+      },
+      "id": "0525dac6-7135-4efe-b23f-c6621e882182",
+      "name": "Salvar IDs campanha imagem",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2420,
+        560
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "oKOnp0hu6iQ0l1cM",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "studio/ai-ads/activate",
+        "responseMode": "onReceived",
+        "options": {},
+        "authentication": "headerAuth"
+      },
+      "id": "c99d418c-d9d6-4d3e-a5ea-3a4c30bb886a",
+      "name": "WEBHOOK - Ativar",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        900
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Studio webhook ? x-ads-secret"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const q=$input.first();const b=q.json.body||{};if(!/^ads-\\d+$/.test(b.id)||b.ativar!==true&&b.ativar!=='true')throw Error('Ativacao explicita obrigatoria');const out={json:{id:b.id}};if(q.binary)out.binary=q.binary;return [out];",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "ddcc6391-fac7-4420-b09e-a114b2c46243",
+      "name": "Validar ativacao",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        900
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id,meta_campaign_id,meta_adset_id,meta_ad_id,status FROM ai_ads WHERE id=$1 AND status='READY_PAUSED'",
+        "options": {
+          "queryReplacement": "={{ [$(\"Validar ativacao\").first().json.id] }}"
+        }
+      },
+      "id": "29b75bc0-7359-4552-86c9-15ace82e9f1a",
+      "name": "Buscar anuncio pronto",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        440,
+        900
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "oKOnp0hu6iQ0l1cM",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const a=$input.first()?.json;if(!a?.meta_ad_id)throw Error('Anuncio nao esta pronto para ativacao');return [{json:a}];",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "decf07b9-bdfa-4e86-8f42-548943ba4f26",
+      "name": "Validar ID ativar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        900
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ \"https://graph.facebook.com/\" + \"v24.0\" + \"/\" + $(\"Validar ID ativar\").first().json.meta_adset_id }}",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{JSON.stringify({status:\"ACTIVE\"})}}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "859c0e3e-eb88-4aa0-b1c1-09256a69d655",
+      "name": "META - Ativar conjunto",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        900
+      ],
+      "retryOnFail": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Studio Meta ? Authorization Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ \"https://graph.facebook.com/\" + \"v24.0\" + \"/\" + $(\"Validar ID ativar\").first().json.meta_campaign_id }}",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{JSON.stringify({status:\"ACTIVE\"})}}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "02166910-a4ba-424f-9141-d6ad8206fe37",
+      "name": "META - Ativar campanha",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        900
+      ],
+      "retryOnFail": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Studio Meta ? Authorization Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ \"https://graph.facebook.com/\" + \"v24.0\" + \"/\" + $(\"Validar ID ativar\").first().json.meta_ad_id }}",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{JSON.stringify({status:\"ACTIVE\"})}}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "6f84f9c1-d83e-4ce9-8566-4ab80e4ba98f",
+      "name": "META - Ativar anuncio",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        900
+      ],
+      "retryOnFail": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Studio Meta ? Authorization Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE ai_ads SET status='ACTIVE',updated_at=now() WHERE id=$1 RETURNING id,status,meta_campaign_id",
+        "options": {
+          "queryReplacement": "={{ [$(\"Validar ID ativar\").first().json.id] }}"
+        }
+      },
+      "id": "de36a694-b20c-4b34-bb3d-22f4df820cd1",
+      "name": "Marcar ativo",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1540,
+        900
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "oKOnp0hu6iQ0l1cM",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      },
+      "id": "f2d23b32-da43-4cad-93f9-2276e9308d72",
+      "name": "CRON - Monitorar",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        1300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id,meta_campaign_id FROM ai_ads WHERE status='ACTIVE' AND meta_campaign_id IS NOT NULL LIMIT 100",
+        "options": {
+          "queryReplacement": "={{ [] }}"
+        }
+      },
+      "id": "9eb1cd8a-c4cd-41bf-af86-0b54f6927878",
+      "name": "Buscar campanhas ativas",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        1300
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "oKOnp0hu6iQ0l1cM",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ \"https://graph.facebook.com/\" + \"v24.0\" + \"/\" + $json.meta_campaign_id + \"/insights?fields=campaign_id,impressions,clicks,spend,ctr,cpc,actions&date_preset=last_7d\" }}",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "9379c7cf-a8fa-49fe-964d-9e1293fc6aa9",
+      "name": "META - Insights",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        1300
+      ],
+      "retryOnFail": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Studio Meta ? Authorization Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE ai_ads SET latest_insights=$2::jsonb,updated_at=now() WHERE meta_campaign_id=$1 RETURNING id,status,latest_insights",
+        "options": {
+          "queryReplacement": "={{ [String($json.data?.[0]?.campaign_id||\"\"),JSON.stringify($json.data?.[0]||{})] }}"
+        }
+      },
+      "id": "1cf43b03-e060-43f5-bb54-54d9321a2981",
+      "name": "Salvar relatorio",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        660,
+        1300
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "oKOnp0hu6iQ0l1cM",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "39513a63-1868-484a-a5a0-34e60cf779d5",
+      "name": "CRON - Videos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        1700
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id,video_request_id FROM ai_ads WHERE video_status='IN_QUEUE' AND video_request_id IS NOT NULL LIMIT 100",
+        "options": {
+          "queryReplacement": "={{ [] }}"
+        }
+      },
+      "id": "2bae6c10-5e0f-4e52-a20e-63e7e15d138e",
+      "name": "Buscar videos pendentes",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        1700
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "oKOnp0hu6iQ0l1cM",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ \"https://queue.fal.run/fal-ai/ovi/requests/\" + $json.video_request_id + \"/status\" }}",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Key {{$env.FAL_KEY}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        }
+      },
+      "id": "450ecb70-c344-4a7c-bdac-1d9308a36f6d",
+      "name": "FAL - Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        1700
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "901db625-5d55-4d38-9af0-64c2679cf94d",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "COMPLETED",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      },
+      "id": "e56cc841-4593-4bb4-ba01-ab078b23f15c",
+      "name": "Video concluido?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        1700
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ \"https://queue.fal.run/fal-ai/ovi/requests/\" + $(\"Buscar videos pendentes\").item.json.video_request_id }}",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Key {{$env.FAL_KEY}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        }
+      },
+      "id": "1ca7ee12-4d4c-49a1-8a54-656ddbdfd77b",
+      "name": "FAL - Resultado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        1600
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE ai_ads SET video_url=$2,video_status='READY',updated_at=now() WHERE id=$1 RETURNING id,video_url,video_status",
+        "options": {
+          "queryReplacement": "={{ [$(\"Buscar videos pendentes\").item.json.id,$json.video?.url||\"\"] }}"
+        }
+      },
+      "id": "ccdbdf8a-f4d7-4c32-81c0-1b42c5fc06e2",
+      "name": "Salvar URL video",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1100,
+        1600
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "oKOnp0hu6iQ0l1cM",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "studio-if-image",
+      "name": "Gerar imagem OpenAI?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        820,
+        420
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "studio-if-image-condition",
+              "leftValue": "={{ $(\"Interpretar criativos\").first().json.creative_source }}",
+              "rightValue": "ai",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "studio-if-video",
+      "name": "Criativo de vídeo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        820,
+        420
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "studio-if-video-condition",
+              "leftValue": "={{ $(\"Exigir rascunho\").first().json.briefing.tipo_midia }}",
+              "rightValue": "video",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "studio-if-upload",
+      "name": "Foto enviada?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        820,
+        420
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "studio-if-upload-condition",
+              "leftValue": "={{ $(\"Exigir rascunho\").first().json.briefing.creative_source }}",
+              "rightValue": "upload",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ \"https://graph.facebook.com/\" + \"v24.0\" + \"/act_\" + $(\"Exigir rascunho\").first().json.briefing.conta + \"/adimages\" }}",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": true,
+        "specifyBody": "keypair",
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "source",
+              "inputDataFieldName": "media"
+            },
+            {
+              "parameterType": "formData",
+              "name": "name",
+              "value": "={{ $(\"Exigir rascunho\").first().json.briefing.nome }}"
+            }
+          ]
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "studio-meta-upload-image",
+      "name": "META - Upload imagem enviada",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1360,
+        720
+      ],
+      "retryOnFail": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Studio Meta ? Authorization Bearer"
+        }
+      }
+    },
+    {
+      "id": "studio-reattach-approval-media",
+      "name": "Restaurar binário da aprovação",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1830,
+        420
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const item=$input.first();const out={json:item.json};const media=$('Exigir rascunho').first().binary;if(media)out.binary=media;return [out];"
+      }
+    },
+    {
+      "id": "studio-transcribe-video-if",
+      "name": "Transcrever vídeo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        6500,
+        -1900
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "studio-transcribe-video-if-condition",
+              "leftValue": "={{ $(\"Validar briefing\").first().json.transcription_enabled }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "studio-transcribe-video-if-openai-transcription",
+      "name": "IA - Transcrever vídeo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6750,
+        -1900
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $(\"Validar briefing\").first().json.openai_base_url + \"/audio/transcriptions\" }}",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": true,
+        "specifyBody": "keypair",
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "media"
+            },
+            {
+              "parameterType": "formData",
+              "name": "model",
+              "value": "={{ $(\"Validar briefing\").first().json.transcription_model }}"
+            },
+            {
+              "parameterType": "formData",
+              "name": "language",
+              "value": "pt"
+            }
+          ]
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Studio OpenAI ? Authorization Bearer"
+        }
+      }
+    },
+    {
+      "id": "studio-transcribe-video-if-annotate-transcript",
+      "name": "OpenAI - Anexar transcrição",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7000,
+        -1900
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const b=$('Validar briefing').first();const transcript=String($input.first().json.text||'');const out={json:{...b.json,transcript}};if(b.binary)out.binary=b.binary;return [out];"
+      }
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ \"https://graph.facebook.com/v24.0/\" + $(\"META - Upload video\").first().json.id + \"/thumbnails?fields=uri,is_preferred&limit=10\" }}",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": false,
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "studio-video-thumbnail",
+      "name": "META - Miniatura video",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2640,
+        600
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Studio Meta ? Authorization Bearer"
+        }
+      }
+    },
+    {
+      "id": "studio-select-video-thumbnail",
+      "name": "Selecionar miniatura video",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2860,
+        600
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const images=$input.first().json.data||[];const image=images.find(item=>item.is_preferred&&item.uri)||images.find(item=>item.uri);if(!image?.uri)throw Error('A Meta ainda não disponibilizou a miniatura. Aguarde o processamento e execute novamente a consulta de miniatura, mantendo o mesmo video_id.');return [{json:{video_thumbnail_url:image.uri}}];"
+      }
+    }
+  ],
+  "connections": {
+    "WEBHOOK - Novo briefing": {
+      "main": [
+        [
+          {
+            "node": "CONFIG - Meta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CONFIG - Meta": {
+      "main": [
+        [
+          {
+            "node": "Validar briefing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar briefing": {
+      "main": [
+        [
+          {
+            "node": "Transcrever vídeo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IA - Gerar copy": {
+      "main": [
+        [
+          {
+            "node": "Interpretar criativos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Interpretar criativos": {
+      "main": [
+        [
+          {
+            "node": "Gerar imagem OpenAI?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IA - Gerar imagem": {
+      "main": [
+        [
+          {
+            "node": "Consolidar imagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consolidar imagem": {
+      "main": [
+        [
+          {
+            "node": "Salvar rascunho",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Salvar rascunho": {
+      "main": [
+        []
+      ]
+    },
+    "WEBHOOK - Aprovar": {
+      "main": [
+        [
+          {
+            "node": "Validar aprovacao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar aprovacao": {
+      "main": [
+        [
+          {
+            "node": "Reservar publicacao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reservar publicacao": {
+      "main": [
+        [
+          {
+            "node": "Exigir rascunho",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Exigir rascunho": {
+      "main": [
+        [
+          {
+            "node": "META - Criar campanha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "META - Criar campanha": {
+      "main": [
+        [
+          {
+            "node": "META - Criar conjunto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "META - Criar conjunto": {
+      "main": [
+        [
+          {
+            "node": "Restaurar binário da aprovação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "META - Upload video": {
+      "main": [
+        [
+          {
+            "node": "META - Miniatura video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "META - Criativo video": {
+      "main": [
+        [
+          {
+            "node": "META - Anuncio video PAUSED",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "META - Anuncio video PAUSED": {
+      "main": [
+        [
+          {
+            "node": "Salvar IDs campanha video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "META - Upload imagem": {
+      "main": [
+        [
+          {
+            "node": "Extrair hash imagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extrair hash imagem": {
+      "main": [
+        [
+          {
+            "node": "META - Criativo imagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "META - Criativo imagem": {
+      "main": [
+        [
+          {
+            "node": "META - Anuncio imagem PAUSED",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "META - Anuncio imagem PAUSED": {
+      "main": [
+        [
+          {
+            "node": "Salvar IDs campanha imagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WEBHOOK - Ativar": {
+      "main": [
+        [
+          {
+            "node": "Validar ativacao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar ativacao": {
+      "main": [
+        [
+          {
+            "node": "Buscar anuncio pronto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar anuncio pronto": {
+      "main": [
+        [
+          {
+            "node": "Validar ID ativar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar ID ativar": {
+      "main": [
+        [
+          {
+            "node": "META - Ativar conjunto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "META - Ativar conjunto": {
+      "main": [
+        [
+          {
+            "node": "META - Ativar campanha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "META - Ativar campanha": {
+      "main": [
+        [
+          {
+            "node": "META - Ativar anuncio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "META - Ativar anuncio": {
+      "main": [
+        [
+          {
+            "node": "Marcar ativo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CRON - Monitorar": {
+      "main": [
+        [
+          {
+            "node": "Buscar campanhas ativas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar campanhas ativas": {
+      "main": [
+        [
+          {
+            "node": "META - Insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "META - Insights": {
+      "main": [
+        [
+          {
+            "node": "Salvar relatorio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CRON - Videos": {
+      "main": [
+        []
+      ]
+    },
+    "Buscar videos pendentes": {
+      "main": [
+        [
+          {
+            "node": "FAL - Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FAL - Status": {
+      "main": [
+        [
+          {
+            "node": "Video concluido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Video concluido?": {
+      "main": [
+        [
+          {
+            "node": "FAL - Resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FAL - Resultado": {
+      "main": [
+        [
+          {
+            "node": "Salvar URL video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WEBHOOK - Nova promocao": {
+      "main": [
+        [
+          {
+            "node": "Validar promocao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar promocao": {
+      "main": [
+        [
+          {
+            "node": "IA - Criar texto da promocao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IA - Criar texto da promocao": {
+      "main": [
+        [
+          {
+            "node": "Preparar envios",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar envios": {
+      "main": [
+        [
+          {
+            "node": "WAIA - Enviar promocao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gerar imagem OpenAI?": {
+      "main": [
+        [
+          {
+            "node": "IA - Gerar imagem",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Consolidar imagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Criativo de vídeo?": {
+      "main": [
+        [
+          {
+            "node": "META - Upload video",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Foto enviada?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Foto enviada?": {
+      "main": [
+        [
+          {
+            "node": "META - Upload imagem enviada",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "META - Upload imagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "META - Upload imagem enviada": {
+      "main": [
+        [
+          {
+            "node": "Extrair hash imagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restaurar binário da aprovação": {
+      "main": [
+        [
+          {
+            "node": "Criativo de vídeo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transcrever vídeo?": {
+      "main": [
+        [
+          {
+            "node": "IA - Transcrever vídeo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IA - Gerar copy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IA - Transcrever vídeo": {
+      "main": [
+        [
+          {
+            "node": "OpenAI - Anexar transcrição",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI - Anexar transcrição": {
+      "main": [
+        [
+          {
+            "node": "IA - Gerar copy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "META - Miniatura video": {
+      "main": [
+        [
+          {
+            "node": "Selecionar miniatura video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Selecionar miniatura video": {
+      "main": [
+        [
+          {
+            "node": "META - Criativo video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "tags": []
+}

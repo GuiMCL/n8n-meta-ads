@@ -1,4 +1,7 @@
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
+// Historical reconstruction only. The versioned runtime workflow includes newer
+// upload/transcription support and must never be overwritten implicitly.
+if(!process.argv.includes('--legacy-output'))throw Error('The runtime workflow is versioned. Use --legacy-output to reconstruct workflows/studio-ads.legacy.json for comparison only.');
 const original=JSON.parse(await readFile(new URL('../n8n_instagram_ads_ai.json',import.meta.url),'utf8'));
 const w=structuredClone(original);delete w.id;delete w.versionId;delete w.meta;delete w.pinData;
 w.name='AI Marketing Studio — anúncios (derivado, revisar antes de ativar)';w.active=false;
@@ -53,5 +56,5 @@ w.connections['META - Upload imagem enviada']={main:[[{node:'Extrair hash imagem
 // Never auto-retry mutations: an HTTP timeout may hide a successful Meta write.
 for(const n of w.nodes)if(n.name.startsWith('META -')){n.retryOnFail=false;}
 await mkdir(new URL('../workflows/',import.meta.url),{recursive:true});
-await writeFile(new URL('../workflows/studio-ads.json',import.meta.url),JSON.stringify(w,null,2)+'\n');
+await writeFile(new URL('../workflows/studio-ads.legacy.json',import.meta.url),JSON.stringify(w,null,2)+'\n');
 console.log('Workflow derivado gerado; originais preservados.');

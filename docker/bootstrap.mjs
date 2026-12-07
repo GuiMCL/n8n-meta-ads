@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import pg from 'pg';
 import {atomicJson} from '../studio/runtime-config.mjs';
 import {provisionN8n} from './managed-n8n.mjs';
+import {runnerEnvironment} from './runner.mjs';
 const state=process.env.STUDIO_DATA_DIR||'/data';
 const pgBin=process.env.PG_BIN||'/usr/lib/postgresql/17/bin';
 const pgOldBin=process.env.PG_OLD_BIN||'/usr/lib/postgresql/15/bin';
@@ -30,9 +31,13 @@ function service(name,command,args,options){
 }
 async function waitFor(check,seconds,label){const until=Date.now()+seconds*1000;while(Date.now()<until){if(stopping)throw Error('Initialization interrupted');try{if(await check())return;}catch{}await pause(500);}throw Error('Timed out waiting for '+label);}
 async function stopChild(name){const child=children.get(name);if(!child)return;children.delete(name);child.removeAllListeners('exit');const done=new Promise(resolve=>child.once('exit',resolve));try{process.kill(-child.pid,'SIGTERM');}catch{}await Promise.race([done,pause(15000)]);if(child.exitCode===null)try{process.kill(-child.pid,'SIGKILL');}catch{}}
-async function shutdown(code){if(stopping)return;stopping=true;for(const name of ['gateway','editor','n8n','postgres'])await stopChild(name);process.exitCode=code;}
+async function shutdown(code){if(stopping)return;stopping=true;for(const name of ['gateway','editor','runner','n8n','postgres'])await stopChild(name);process.exitCode=code;}
 for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>void shutdown(0));
 try{
+ // Fail before starting databases if an incomplete image was deployed.
+ const workflowSource=join(app,'workflows/studio-ads.json');
+ const workflow=JSON.parse(await readFile(workflowSource,'utf8'));
+ if(!Array.isArray(workflow.nodes)||!workflow.nodes.length)throw Error('Packaged workflow has no nodes. Rebuild the application image.');
  await mkdir(state,{recursive:true});const postgresUid=Number(await run('id',['-u','postgres']));const postgresGid=Number(await run('id',['-g','postgres']));
  for(const dir of ['config','editor','n8n','home','bootstrap'])await owned(join(state,dir),1000,1000);
  for(const dir of ['postgres','pgsocket'])await owned(join(state,dir),postgresUid,postgresGid);
@@ -70,16 +75,23 @@ try{
  }
  const env={...process.env,HOME:join(state,'home'),NODE_ENV:'production',STUDIO_ALL_IN_ONE:'true',STUDIO_ALLOW_SETUP:'true',STUDIO_ADMIN_FILE:join(state,'config/admin.json'),STUDIO_CONFIG_FILE:join(state,'config/integrations.json'),STUDIO_ORIGIN:process.env.STUDIO_ORIGIN||'http://localhost:8088',STUDIO_INTERNAL_PROXY:'true',STUDIO_MANAGED_WORKFLOW:'true',DATABASE_URL:'postgresql://studio:'+system.appPassword+'@127.0.0.1:5432/studio',EDITOR_INTERNAL_URL:'http://127.0.0.1:5199',N8N_INTERNAL_URL:'http://127.0.0.1:5678',ADS_WEBHOOK_SECRET:system.webhook,OPENCHATCUT_DATA_DIR:join(state,'editor'),OPENCHATCUT_SETTINGS_FILE:join(state,'editor/settings.env'),MEDIA_DIR:join(state,'editor/media/uploads'),OPENCHATCUT_FFMPEG:'/usr/bin/ffmpeg',OPENCHATCUT_FFPROBE:'/usr/bin/ffprobe',STUDIO_RESTRICT_TO_STRUCTURED_TOOLS:'true',LLM_PROVIDER:'openai',TRANSCRIPTION_LANGUAGE:'pt',VITE_CONFIG_NATIVE_IGNORE_WARNING:'true'};
  const studioPool=new pg.Pool({connectionString:env.DATABASE_URL});try{await migrateStudio(studioPool);}finally{await studioPool.end();}
- const n8nEnv={...env,N8N_USER_FOLDER:join(state,'n8n'),N8N_ENCRYPTION_KEY:system.encryptionKey,DB_TYPE:'postgresdb',DB_POSTGRESDB_HOST:'127.0.0.1',DB_POSTGRESDB_DATABASE:'n8n',DB_POSTGRESDB_USER:'studio_n8n',DB_POSTGRESDB_PASSWORD:system.n8nPassword,DB_TABLE_PREFIX:'n8n_',N8N_LISTEN_ADDRESS:'127.0.0.1',N8N_PORT:'5678',N8N_HOST:'127.0.0.1',N8N_PROTOCOL:'http',N8N_EDITOR_BASE_URL:'http://127.0.0.1:5678',WEBHOOK_URL:'http://127.0.0.1:5678/',N8N_BLOCK_ENV_ACCESS_IN_NODE:'true',N8N_SSRF_PROTECTION_ENABLED:'true',N8N_SSRF_ALLOWED_IP_RANGES:'127.0.0.1/32',N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS:'true',N8N_DIAGNOSTICS_ENABLED:'false',N8N_PERSONALIZATION_ENABLED:'false',N8N_SECURE_COOKIE:'false',N8N_RUNNERS_ENABLED:'true',N8N_RUNNERS_MODE:'internal',N8N_DEFAULT_BINARY_DATA_MODE:'filesystem',N8N_BINARY_DATA_STORAGE_PATH:join(state,'n8n/binary'),N8N_RESTRICT_FILE_ACCESS_TO:join(state,'editor/media/uploads'),EXECUTIONS_DATA_SAVE_ON_ERROR:'none',EXECUTIONS_DATA_SAVE_ON_SUCCESS:'none',N8N_LOG_LEVEL:'warn',GENERIC_TIMEZONE:'America/Sao_Paulo'};
+ const runnerToken=randomBytes(32).toString('hex');
+ const n8nEnv={...env,N8N_USER_FOLDER:join(state,'n8n'),N8N_ENCRYPTION_KEY:system.encryptionKey,DB_TYPE:'postgresdb',DB_POSTGRESDB_HOST:'127.0.0.1',DB_POSTGRESDB_DATABASE:'n8n',DB_POSTGRESDB_USER:'studio_n8n',DB_POSTGRESDB_PASSWORD:system.n8nPassword,DB_TABLE_PREFIX:'n8n_',N8N_LISTEN_ADDRESS:'127.0.0.1',N8N_PORT:'5678',N8N_HOST:'127.0.0.1',N8N_PROTOCOL:'http',N8N_EDITOR_BASE_URL:'http://127.0.0.1:5678',N8N_WEBHOOK_URL:'http://127.0.0.1:5678/',N8N_BLOCK_ENV_ACCESS_IN_NODE:'true',N8N_SSRF_PROTECTION_ENABLED:'true',N8N_SSRF_ALLOWED_IP_RANGES:'127.0.0.1/32',N8N_SSRF_BLOCKED_IP_RANGES:'10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,::1/128,169.254.0.0/16,fe80::/10,fc00::/7,fd00::/8,0.0.0.0/8,192.0.0.0/24,192.0.2.0/24,198.18.0.0/15,198.51.100.0/24,203.0.113.0/24',N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS:'true',N8N_DIAGNOSTICS_ENABLED:'false',N8N_PERSONALIZATION_ENABLED:'false',N8N_SECURE_COOKIE:'false',N8N_RUNNERS_MODE:'external',N8N_RUNNERS_AUTH_TOKEN:runnerToken,N8N_RUNNERS_BROKER_LISTEN_ADDRESS:'127.0.0.1',N8N_RUNNERS_BROKER_PORT:'5679',N8N_RUNNERS_PATH:'/runners',N8N_RUNNERS_TASK_TIMEOUT:'300',N8N_COMPRESSION_NODE_MAX_DECOMPRESSED_SIZE_BYTES:'2147483648',N8N_COMPRESSION_NODE_MAX_ZIP_ENTRIES:'5000',N8N_UNVERIFIED_PACKAGES_ENABLED:env.N8N_UNVERIFIED_PACKAGES_ENABLED||'false',N8N_DEFAULT_BINARY_DATA_MODE:'filesystem',N8N_STORAGE_PATH:join(state,'n8n/binary'),N8N_RESTRICT_FILE_ACCESS_TO:join(state,'editor/media/uploads'),EXECUTIONS_DATA_SAVE_ON_ERROR:'none',EXECUTIONS_DATA_SAVE_ON_SUCCESS:'none',N8N_LOG_LEVEL:'warn',GENERIC_TIMEZONE:'America/Sao_Paulo'};
+ for(const key of ['N8N_RUNNERS_ENABLED','N8N_BINARY_DATA_STORAGE_PATH','WEBHOOK_URL'])delete n8nEnv[key];
  const n8nScript='/opt/n8n/node_modules/n8n/bin/n8n';
  console.log('[appliance] initializing private n8n');
  service('n8n',process.execPath,[n8nScript,'start'],{uid:1000,gid:1000,env:n8nEnv,cwd:join(state,'home')});
  await waitFor(async()=>{const r=await fetch('http://127.0.0.1:5678/healthz/readiness',{signal:AbortSignal.timeout(3000)});return r.ok;},180,'n8n migrations');
  await stopChild('n8n');
  const n8nPool=new pg.Pool({host:'127.0.0.1',port:5432,database:'n8n',user:'studio_n8n',password:system.n8nPassword});
- try{await provisionN8n({state,secrets:system,ids:system.ids,pool:n8nPool,source:join(app,'workflows/studio-ads.json'),env:n8nEnv,run:(args,childEnv)=>run(process.execPath,[n8nScript,...args],{uid:1000,gid:1000,env:childEnv})});}finally{await n8nPool.end();}
+ try{await provisionN8n({state,secrets:system,ids:system.ids,pool:n8nPool,source:workflowSource,env:n8nEnv,run:(args,childEnv)=>run(process.execPath,[n8nScript,...args],{uid:1000,gid:1000,env:childEnv})});}finally{await n8nPool.end();}
  console.log('[appliance] managed workflow configured; starting application');
  service('n8n',process.execPath,[n8nScript,'start'],{uid:1000,gid:1000,env:n8nEnv,cwd:join(state,'home')});
+ await waitFor(async()=>{const r=await fetch('http://127.0.0.1:5678/healthz/readiness',{signal:AbortSignal.timeout(3000)});return r.ok;},180,'n8n');
+ await owned('/tmp/studio-runner',1001,1001);
+ const runnerEnv=await runnerEnvironment(runnerToken);
+ service('runner',process.execPath,['/opt/n8n/node_modules/@n8n/task-runner/dist/start.js'],{uid:1001,gid:1001,env:runnerEnv,cwd:'/tmp/studio-runner'});
+ await waitFor(async()=>{const r=await fetch('http://127.0.0.1:5681/healthz',{signal:AbortSignal.timeout(3000)});return r.ok;},60,'external JavaScript runner');
  service('editor',process.execPath,['--import','tsx','scripts/studio-server.ts'],{uid:1000,gid:1000,env,cwd:join(app,'vendor/openchatcut')});
  await waitFor(async()=>{const r=await fetch('http://127.0.0.1:5199/',{signal:AbortSignal.timeout(3000)});return r.ok;},180,'production editor');
  await waitFor(async()=>{const r=await fetch('http://127.0.0.1:5678/webhook/studio/health',{method:'POST',headers:{'x-ads-secret':system.webhook},signal:AbortSignal.timeout(10000)});if(!r.ok)return false;const result=await r.json();return result.ready===1;},120,'authenticated automation webhook');

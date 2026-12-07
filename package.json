@@ -8,7 +8,7 @@
     "setup": "node scripts/setup.mjs",
     "prepare:vendor": "node scripts/prepare-vendor.mjs",
     "test": "node --test tests/*.test.mjs",
-    "check": "node --check studio/server.mjs && node --check studio/security.mjs && node --check studio/contracts.mjs && node --check studio/runtime-config.mjs && node --check studio/internal-proxy.mjs && node --check docker/bootstrap.mjs && node --check docker/managed-n8n.mjs",
+    "check": "node --check studio/server.mjs && node --check studio/security.mjs && node --check studio/contracts.mjs && node --check studio/runtime-config.mjs && node --check studio/internal-proxy.mjs && node --check docker/bootstrap.mjs && node --check docker/managed-n8n.mjs && node --check docker/runner.mjs",
     "build:editor": "npm --prefix vendor/openchatcut run build"
   },
   "engines": {
