@@ -34,6 +34,14 @@ Em VPS, a porta permanece privada em `127.0.0.1`. Use um proxy HTTPS existente o
 
 Para acesso direto pelo IP da VPS, configure `STUDIO_BIND_ADDRESS=0.0.0.0`, `STUDIO_PORT=8088` e `STUDIO_ORIGIN=http://SEU_IP:8088` no `.env`. Aplique com `docker compose up -d studio` e abra `http://SEU_IP:8088`, incluindo a porta. O firewall da VPS e do provedor deve permitir TCP 8088. Para uso contínuo, prefira um domínio com proxy HTTPS e mantenha o bind em `127.0.0.1`.
 
+O editor requer um contexto seguro: acesso remoto por IP com HTTP não habilita Web Crypto e WebCodecs. Para publicar esta instalação em **https://ads.revizeautocenter.shop**, crie o registro DNS A `ads` apontando para `207.58.153.194` e permita TCP 80/443. Se houver um registro AAAA, ele também precisa alcançar esta VPS. Na pasta do projeto na VPS Debian/Ubuntu, com a aplicação já iniciada, execute:
+
+```bash
+sudo bash install-studio-nginx.sh
+```
+
+O script instala Nginx/Certbot, configura o proxy com suporte a uploads e conexões persistentes, emite o certificado Let's Encrypt, redireciona HTTP para HTTPS e habilita renovação automática. Atualiza `STUDIO_ORIGIN=https://ads.revizeautocenter.shop` e o bind para `127.0.0.1`, recriando apenas o serviço Studio sem rebuild e preservando o volume. Faz backup do `.env` e do site anterior em `/var/backups/studio-nginx.*`. Pode receber o e-mail de avisos por `sudo CERTBOT_EMAIL=seu@email.com bash install-studio-nginx.sh`; sem essa opção, registra o certificado sem e-mail. Depois abra o domínio HTTPS e entre novamente. Não use esse script caso as portas 80/443 pertençam a outro proxy em container; nesse caso configure o domínio no proxy existente.
+
 ## O que inicia automaticamente
 
 - PostgreSQL privado, bancos e usuários separados para aplicação/n8n.
