@@ -19,6 +19,11 @@ export async function createStudio(env = process.env) {
   const secure = origin.startsWith('https:');
   const editorHost = '127.0.0.1:' + (editor.port || '80');
   const editorOrigin = 'http://' + editorHost;
+  // Internal editor calls must present the same browser-shaped trust as a
+  // same-origin page: the gateway already validated the external Origin and
+  // session, but Node's fetch does not add Sec-Fetch-Site, so the editor's
+  // request-shape gate would reject the write with "invalid request origin".
+  const editorInternalHeaders = { Host: editorHost, Origin: editorOrigin, 'Sec-Fetch-Site': 'same-origin' };
   const runtimeConfig = await createRuntimeConfig(env);
   const storedAdmin = await readAdmin(env.STUDIO_ADMIN_FILE);
   if (storedAdmin) { env.STUDIO_ADMIN_EMAIL=storedAdmin.email; env.STUDIO_ADMIN_PASSWORD_HASH=storedAdmin.hash; }
@@ -137,7 +142,7 @@ export async function createStudio(env = process.env) {
         const mapped={};for(const [source,target]of Object.entries(aliases))if(typeof data[source]==='string'&&data[source].trim())mapped[target]=data[source];
         if(mapped.OPENAI_BASE_URL){const u=new URL(mapped.OPENAI_BASE_URL);if(u.pathname==='/'&&u.hostname==='api.openai.com')mapped.OPENAI_BASE_URL='https://api.openai.com/v1';}
         if(Object.keys(mapped).length)await runtimeConfig.update(mapped);
-        const response=await fetch(new URL('/api/keys',editor),{method:'POST',headers:{Host:editorHost,Origin:editorOrigin,'Content-Type':'application/json'},body:JSON.stringify({...data,...editorPatch(runtimeConfig.values)}),signal:AbortSignal.timeout(10000)});
+        const response=await fetch(new URL('/api/keys',editor),{method:'POST',headers:{...editorInternalHeaders,'Content-Type':'application/json'},body:JSON.stringify({...data,...editorPatch(runtimeConfig.values)}),signal:AbortSignal.timeout(10000)});
         const result=await response.json();return json(res,response.status,result);
       }
       if(route==='/studio-api/config/test-openai'&&method==='POST'){
@@ -155,7 +160,7 @@ export async function createStudio(env = process.env) {
       if(route==='/studio-api/config'&&method==='POST'){
         const data=await body(req);const snapshot=await runtimeConfig.update(data);
         let editorSynced=false;
-        try{const response=await fetch(new URL('/api/keys',editor),{method:'POST',headers:{Host:editorHost,Origin:editorOrigin,'Content-Type':'application/json'},body:JSON.stringify(editorPatch(runtimeConfig.values)),signal:AbortSignal.timeout(10000)});editorSynced=response.ok;}catch{}
+        try{const response=await fetch(new URL('/api/keys',editor),{method:'POST',headers:{...editorInternalHeaders,'Content-Type':'application/json'},body:JSON.stringify(editorPatch(runtimeConfig.values)),signal:AbortSignal.timeout(10000)});editorSynced=response.ok;}catch{}
         await audit('integrations:update','runtime');return json(res,200,{...snapshot,editorSynced});
       }
       if (route === '/studio-api/status' && method === 'GET') return json(res,200,{user:admin,singleOrganization:true,n8nConfigured:!!(runtimeConfig.values.N8N_WEBHOOK_SECRET||env.ADS_WEBHOOK_SECRET),n8nExternalConfigured:!!(runtimeConfig.values.N8N_BRIEFING_WEBHOOK_URL&&runtimeConfig.values.N8N_WEBHOOK_SECRET),publicationEnabled:runtimeConfig.values.STUDIO_ENABLE_PUBLICATION==='true',activationEnabled:runtimeConfig.values.STUDIO_ENABLE_ACTIVATION==='true',metaConfigured:!!(runtimeConfig.values.META_ACCESS_TOKEN||env.META_ACCESS_TOKEN),openaiConfigured:!!(runtimeConfig.values.OPENAI_API_KEY||env.OPENAI_API_KEY),workflowRequiresImport:env.STUDIO_MANAGED_WORKFLOW!=='true',allInOne:env.STUDIO_ALL_IN_ONE==='true'});
