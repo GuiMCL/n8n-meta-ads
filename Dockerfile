@@ -29,7 +29,13 @@ RUN node scripts/prepare-vendor.mjs
 WORKDIR /app/vendor/openchatcut
 ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1 ONNXRUNTIME_NODE_INSTALL=skip
 RUN npm ci --no-audit --no-fund
-RUN npm run build
+# Keep the upstream prebuild checks/assets. Run each noEmit TS project in its
+# own process: tsc -b can check both projects concurrently and exhaust VPS RAM.
+# Separate layers also identify the slow phase and cache completed checks.
+RUN npm run prebuild
+RUN node node_modules/typescript/bin/tsc -p tsconfig.app.json --extendedDiagnostics
+RUN node node_modules/typescript/bin/tsc -p tsconfig.node.json --extendedDiagnostics
+RUN node node_modules/vite/bin/vite.js build --config config/vite.config.ts
 RUN node --input-type=module -e "const {ensureBrowser}=await import('@remotion/renderer');await ensureBrowser({chromeMode:'headless-shell',logLevel:'warn'});"
 
 # npm 11.19 blocks dependency scripts by default. Approve only required native addons.

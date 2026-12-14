@@ -30,6 +30,8 @@ Abra **http://localhost:8088**. No primeiro acesso, crie seu administrador. Depo
 
 O .env é opcional. Para personalizar a porta/origem, copie .env.example; STUDIO_ORIGIN deve corresponder ao endereço usado no navegador.
 
+Se o build ficar muito tempo na compilação do editor, execute `docker compose --progress plain build studio` para ver o log completo. A imagem verifica os dois projetos TypeScript em processos sucessivos, com diagnóstico de tempo e memória, e depois executa o Vite. Isso reduz o pico de memória em relação a `tsc -b`. O `mem_limit` do Compose limita o container em execução; ele não reserva memória para construir a imagem. Em Linux, confira `free -h` e `vmstat 1` durante o build: memória disponível baixa e atividade contínua nas colunas `si`/`so` indicam pressão de memória com uso de swap. Nesse caso, libere RAM ou construa a imagem em uma máquina com mais memória.
+
 Em VPS, a porta permanece privada em `127.0.0.1`. Use um proxy HTTPS existente ou um túnel `ssh -L 8088:127.0.0.1:8088 usuario@servidor` para abrir o endereço local. O instalador não modifica Nginx, firewall ou outros containers. `install-n8n-vps.sh` é o instalador legado apenas do n8n; para a aplicação completa, use `install.sh`.
 
 Para acesso direto pelo IP da VPS, configure `STUDIO_BIND_ADDRESS=0.0.0.0`, `STUDIO_PORT=8088` e `STUDIO_ORIGIN=http://SEU_IP:8088` no `.env`. Aplique com `docker compose up -d studio` e abra `http://SEU_IP:8088`, incluindo a porta. O firewall da VPS e do provedor deve permitir TCP 8088. Para uso contínuo, prefira um domínio com proxy HTTPS e mantenha o bind em `127.0.0.1`.
